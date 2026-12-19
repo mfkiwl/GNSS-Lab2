@@ -159,11 +159,23 @@ down the tracking (stage 7). Changed for the L5 and the E5b band in real time:
 Replay of the recording above in real time (10 MS/s, search priority as with the
 HackRF, no stored ephemerides): before, no position within 107 s; after, the
 first position at 27 s in two runs. What remains is the time the satellites need
-to send their ephemerides. Not yet confirmed live with the HackRF.
+to send their ephemerides.
+
+Confirmed with the HackRF (19 December 2026, 3 min each, no stored
+ephemerides, no data gap):
+
+| Band | First position | Satellites | Searches until then |
+|---|---|---|---|
+| E5b + B2b | 27 s (98 s before) | 3 E5b, 3 B2b | 1.7 s, 1.3 s, then 10.7 s long |
+| L5 + E5a + B2a | 58 s | 2 E5a, 3 B2a | 1.6 s, 2.3 s, 1.1 s, then 10.9 s long |
+
+In the L5 band all five satellites were found after 5 s; the position waited for
+the Galileo ephemerides (pages 1–4 of F/NAV take up to 50 s). The first long
+search went to GPS L5, whose satellites are flagged unhealthy – it now goes to
+Galileo or BeiDou.
 
 ## Open
 
-- Confirm the faster start with the HackRF, also on the L5 band.
 - A better LDPC decoder (soft decision) for weak B2b satellites.
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

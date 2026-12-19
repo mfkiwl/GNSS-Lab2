@@ -620,6 +620,15 @@ def test_fast_band_searches_short_first_and_on_fast_cores():
         else:
             assert sent == [("e5b", (20,), False), ("b2b", (20,), False),
                             ("b2b", (200,), False), ("e5b", (200,), True)]
+    # L5 band: GPS L5 (unhealthy) does not get the first long search
+    sent.clear()
+    rx.par.systems, rx.source.blocking = ("e5a", "b2a", "l5"), False
+    rx.channels = {po.sat_id("e5a", 1): SimpleNamespace(system="e5a", eph=None)}
+    rx.searches, rx._long_started = 3, False
+    rx.ring.end = max(rx.ring.end, rx.next_search)
+    rx._search = None
+    rx._check_search()
+    assert sent[0][:2] == ("b2a", (200,))
 
 
 def test_l5_searches_pause_and_skip_released():

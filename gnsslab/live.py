@@ -1605,7 +1605,8 @@ class LiveReceiver:
             self._long_started = True
             # the short searches are through: the long one first where most is missing
             count = {s: sum(lc.system == s for lc in self.channels.values()) for s in systems}
-            self._next_system = systems.index(min(systems, key=lambda s: count[s]))
+            # (GPS L5 last: its satellites are flagged unhealthy and give no position yet)
+            self._next_system = systems.index(min(systems, key=lambda s: (s == "l5", count[s])))
         system = systems[self._next_system % len(systems)]
         all_prns = SYSTEM_INFO[system][2]
         t = self.ring.end / self.fs
