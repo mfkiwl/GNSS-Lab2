@@ -129,6 +129,30 @@ tracking was evaluated up to there.
 - The B2b satellites also send message types 1 and 4, which the ICD of 2020
   does not describe. They are counted, but not read.
 
+### Weak B2b satellites: smoothed carrier phase
+
+The frames were not lost in the LDPC decoder, which already works with soft
+values, but before it: a symbol lasts 1 ms, so the PLL works on single code
+periods, and with weak signals its phase error puts part of every symbol into Q.
+Before the decoding the phase is now taken from the squared prompt values (no
+data in them), averaged over 21 ms, and the symbols are turned by it. Frames that
+still fail get a second try with the phase of the PLL, which is the better one
+if the phase error changes within a few ms (simulation). Same recording:
+
+| Satellite | C/N0 [dB-Hz] | Frames before | Frames now |
+|---|---|---|---|
+| C29 | 34.9 | 78 of 110 | 108 |
+| C30 | 34.3 | 44 of 110 | 108 |
+| C40 | 34.2 | 29 of 88 | 88 |
+| C39 | 31.8 | 0 of 6 | 6 |
+| C36 | 43.9 | 109 of 110 | 109 |
+
+C39 now has time mark and ephemeris, but was tracked for 8 s only. Such a short
+satellite used to end the positions of all others in `pos`; now it counts while
+it is there. The position itself stays the same (90 epochs, spread 1.0 / 0.9 /
+1.4 m). The change works on the decoding only, not on the tracking loop; live it
+has not been tried yet.
+
 ## First live run (19 December 2026)
 
 10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
@@ -176,6 +200,7 @@ Galileo or BeiDou.
 
 ## Open
 
-- A better LDPC decoder (soft decision) for weak B2b satellites.
+- Weak B2b satellites live with the smoothed carrier phase; the loop itself still
+  loses the weakest ones (C39, C40).
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

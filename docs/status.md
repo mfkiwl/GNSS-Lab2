@@ -108,7 +108,8 @@ recordings work too.
   SPK6618H (18 December 2026).
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
   (19 December 2026). First position now after 27 s (L5 band: 58 s).
-  Open: weak B2b satellites lose many frames.
+  Weak B2b satellites (34 dB-Hz) now give nearly every
+  frame (recording). Open: the loop loses the weakest ones.
 * **Other bands** (live from the start like the L5 band: reading process, gap
   detection by common code shift): GPS L2C, Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
   band plans only, processing is a future stage.

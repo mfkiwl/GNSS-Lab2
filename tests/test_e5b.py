@@ -91,6 +91,39 @@ def test_bcnav3_frames_with_noise_and_changing_polarity():
     assert [i for i, _ in again] == [3500]
 
 
+def test_bcnav3_weak_signal_with_phase_noise():
+    """35 dB-Hz and a wandering phase error of the PLL: the smoothed phase saves
+    frames; with a phase error that changes within a few ms the phase of the PLL
+    is the better one and has to remain as second try."""
+    from types import SimpleNamespace
+    from gnsslab.tracking import MODE_PLL
+    sym, _ = bcnav3.encode_symbols(25, 2448, T0, 20000)
+    n = sym.size
+    sigma = np.sqrt(1.0 / (2.0 * 10 ** 3.5 * 1e-3))            # per component, 1 ms
+    mode = np.full(n, MODE_PLL)
+    mode[:50] = 0
+
+    def frames(width, deg):
+        rng = np.random.default_rng(1)
+        ph = np.convolve(rng.normal(size=n + width), np.hanning(width), mode="valid")[:n]
+        ph *= np.radians(deg) / ph.std()
+        z = (1.0 - 2.0 * sym) * np.exp(1j * ph) \
+            + sigma * (rng.normal(size=n) + 1j * rng.normal(size=n))
+        tr = SimpleNamespace(prn=25, k0=0, data={"ip": z.real, "qp": z.imag, "mode": mode,
+                                                 "sample": np.arange(n)})
+        one = [bcnav3.soft_symbols(tr, smooth) for smooth in (True, False)]
+        assert all(np.isnan(x[:50]).all() and np.isfinite(x[50:]).all() for x in one)
+        ch = bcnav3.decode_track(tr)
+        periods = [f.period for f in ch.frames]
+        assert periods == sorted(set(periods))
+        return [len(bcnav3.decode_frames(x, 25)[0]) for x in one] + [len(periods)]
+
+    smooth, plain, both = frames(60, 55.0)
+    assert smooth >= plain + 5 and both >= smooth
+    smooth, plain, both = frames(20, 35.0)
+    assert plain >= smooth + 5 and both >= plain
+
+
 def test_e5b_clock_uses_the_scaled_group_delay():
     e = inav.example_ephemeris_e5b(11, 345600.0, 1424)
     assert e["system"] == "e5b" and e["health"] == 0

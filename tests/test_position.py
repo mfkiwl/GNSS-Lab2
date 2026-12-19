@@ -151,3 +151,17 @@ def test_cli_pos(pos_file, tmp_path, capsys):
     d = json.loads(open(js, encoding="utf-8").read())
     assert np.linalg.norm(np.array(d["summary"]["ecef"]) - rx) < 5.0
     assert (tmp_path / "pos.png").stat().st_size > 20000
+
+
+def test_short_channel_does_not_shorten_the_positions(monkeypatch):
+    """A satellite lost after 8 s (C39, recording of 19 Dec 2026) is used as long as
+    it is there; the positions go on with the others."""
+    def ch(i, n):
+        return po.Channel(i, {}, np.arange(n) * 1000.0, np.ones(n, bool), 0, 100.0)
+    used = []
+    monkeypatch.setattr(po, "solve", lambda meas, *a, **k: used.append(len(meas)))
+    po.positions([ch(i, 60000) for i in range(1, 6)] + [ch(6, 8000)], 1e6, 1.0)
+    assert len(used) == 60 and used[:8] == [6] * 8 and set(used[8:]) == {5}
+    used.clear()
+    po.positions([ch(i, 60000) for i in range(1, 4)] + [ch(4, 8000)], 1e6, 1.0)
+    assert len(used) == 8                                   # only four: the common period

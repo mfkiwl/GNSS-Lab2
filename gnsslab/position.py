@@ -843,13 +843,20 @@ def positions(channels: Sequence[Channel], fs: float, interval: float = 1.0,
               estimator=None) -> List[Solution]:
     """Solutions on a fixed time grid over the common measurement period.
 
+    A satellite tracked for less than half as long as the longest one does not
+    limit the period (as long as four others remain); it counts while it is there.
+
     estimator: an estimation.Estimator (stage 6C: velocity, carrier smoothing,
     Kalman filter); None = single-epoch least squares as in stage 4.
     """
     if len(channels) < 4:
         return []
-    begin = max(k.sample[np.argmax(k.valid)] for k in channels)
-    end = min(k.sample[-2] for k in channels)
+    spans = [(k.sample[np.argmax(k.valid)], k.sample[-2]) for k in channels]
+    longest = max(b - a for a, b in spans)
+    full = [x for x in spans if x[1] - x[0] >= 0.5 * longest]
+    if len(full) < 4:
+        full = spans
+    begin, end = max(a for a, _ in full), min(b for _, b in full)
     ephs = {k.prn: k.eph for k in channels}
     out: List[Solution] = []
     t0 = None

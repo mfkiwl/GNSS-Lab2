@@ -160,12 +160,30 @@ class Bcnav3Channel:
                 "bgto": self.bgto, "utc": self.utc, "note": self.note}
 
 
-def soft_symbols(track) -> np.ndarray:
-    """Soft symbols = prompt I of every code period; NaN outside the PLL mode."""
+PHASE_WINDOW_MS = 21            # smoothing of the carrier phase before the decoding
+
+
+def soft_symbols(track, smooth: bool = True) -> np.ndarray:
+    """Soft symbols of every code period; NaN outside the PLL mode.
+
+    The PLL works on single code periods (a symbol is no longer), so with weak
+    signals its phase error is 35 to 45 degrees RMS and part of every symbol is
+    lost in Q. The squared prompt value has no data; its phase, averaged over
+    PHASE_WINDOW_MS around each symbol, gives a much quieter carrier phase
+    (looking ahead as well, which a loop cannot), and the symbol is turned by it.
+    The sign stays open by half a cycle as with the PLL. smooth=False: the
+    prompt I as the PLL left it (better if the phase error changes within a
+    few ms)."""
     from .tracking import MODE_PLL
-    ip = np.array(track.data["ip"], dtype=np.float64)
-    ip[np.asarray(track.data["mode"]) != MODE_PLL] = np.nan
-    return ip
+    z = np.array(track.data["ip"], dtype=np.float64) + 1j * np.asarray(track.data["qp"], np.float64)
+    off = np.asarray(track.data["mode"]) != MODE_PLL
+    z[off] = 0.0
+    if smooth and z.size >= PHASE_WINDOW_MS:
+        sq = np.convolve(z * z, np.ones(PHASE_WINDOW_MS), mode="same")
+        z = z * np.exp(-0.5j * np.unwrap(np.angle(sq)))
+    out = z.real
+    out[off] = np.nan
+    return out
 
 
 def frame_start(soft: np.ndarray, prn: int) -> Optional[int]:
@@ -187,12 +205,13 @@ def frame_start(soft: np.ndarray, prn: int) -> Optional[int]:
     return int(np.argmax(score))
 
 
-def decode_frames(soft: np.ndarray, prn: int, skip: Collection[int] = ()
-                  ) -> Tuple[List[Tuple[int, np.ndarray]], int]:
+def decode_frames(soft: np.ndarray, prn: int, skip: Collection[int] = (),
+                  start: Optional[int] = None) -> Tuple[List[Tuple[int, np.ndarray]], int]:
     """[(symbol index, message bits)] of the frames whose LDPC parity and CRC are
     right, and the number of frames that failed. skip: frame starts already
-    decoded (live)."""
-    start = frame_start(soft, prn)
+    decoded (live). start: frame start (0–999) if known."""
+    if start is None:
+        start = frame_start(soft, prn)
     out: List[Tuple[int, np.ndarray]] = []
     failed = 0
     if start is None:
@@ -220,7 +239,14 @@ def decode_track(track, known: Collection[int] = ()) -> Bcnav3Channel:
         return ch
     k0 = getattr(track, "k0", 0)
     samples = np.asarray(track.data["sample"], dtype=np.float64)
-    frames, ch.failed = decode_frames(soft, track.prn, {p - k0 for p in known})
+    skip = {p - k0 for p in known}
+    frames, ch.failed = decode_frames(soft, track.prn, skip)
+    if ch.failed or not frames:
+        # second try with the phase of the PLL
+        more, ch.failed = decode_frames(soft_symbols(track, smooth=False), track.prn,
+                                        skip | {i for i, _ in frames},
+                                        frames[0][0] % FRAME_SYMBOLS if frames else None)
+        frames = sorted(frames + more, key=lambda x: x[0])
     for i, bits in frames:
         f = parse_message(bits)
         ch.frames.append(Frame(i, i + k0, float(samples[i]), f, f["sow"]))
