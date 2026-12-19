@@ -163,7 +163,7 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
                "info file, comparison as a spoofing hint",
               c("satstatus") + ", " + c("live --satstatus-online")],
         ["14", "E5b band (1207.14 MHz): Galileo E5b and BeiDou B2b, each alone or "
-               "jointly, also live (synthetic signals only so far)",
+               "jointly, also live",
               c("record --band e5b") + ", " + c("--system e5b+b2b")],
     ], [10, 60, 30]))
 
@@ -478,9 +478,9 @@ gnsslab guard spoof.bin --fs 2M"""))
     a("<p><b>E5b band: Galileo E5b, BeiDou B2b.</b> The same for the carrier 1207.14 MHz: "
       + c("gnsslab record FILE --band e5b") + ", then " + c("gnsslab pos FILE --system e5b+b2b")
       + "; live with " + c("gnsslab live --system e5b+b2b") + " or in tab 6 with one of the "
-      "systems <i>E5b band</i>. Satellites are shown as E11 E5b and C25 B2b. So far tested "
-      "with synthetic signals only (" + c("gnsslab synth FILE --e5b --b2b --locator JN58 "
-      "--fs 10M") + ").</p>")
+      "systems <i>E5b band</i>. Satellites are shown as E11 E5b and C25 B2b. A multi-"
+      "band antenna is needed. Synthetic test file: " + c("gnsslab synth FILE --e5b --b2b --locator JN58 "
+      "--fs 10M") + ".</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")

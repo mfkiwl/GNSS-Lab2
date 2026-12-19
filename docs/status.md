@@ -35,8 +35,8 @@ written to files, never transmitted.
 | l5 (1176.45 MHz, 10/20 MS/s) | GPS L5 (CNAV) | ✅ | ✅ | ✅ | 🧪 | public FGI recording (Espoo, 2023): 6 satellites tracked 120 s; not in the position – flagged unhealthy (L5 not yet operational). Own recording at a window (17 Dec 2026, SPK6618H): 3 satellites, 32–46 dB-Hz, 93 s without loss, flagged unhealthy as well. Live (18 Dec 2026): G01, G08 tracked, CNAV ionosphere |
 | l5 | Galileo E5a (F/NAV) | ✅ | ✅ | ✅ | ✅ | public FGI recording: 9 ephemerides in 120 s, position with B2a 0.1 m spread, PDOP 1.1. Own recording at a window (17 Dec 2026, SPK6618H): 4 satellites, 38–43 dB-Hz; position with 3 E5a and 4 B2a, residuals 0.8 m. Live with the HackRF (18 Dec 2026, 10 min): 3 E5a and 3–4 B2a, 362 positions, residuals 0.4 m, first position after 46 s |
 | l5 | BeiDou B2a (B-CNAV2) | ✅ | ✅ | ✅ | ✅ | public FGI recording: 9 ephemerides, BDGIM, GPS − UTC. Own recording at a window (17 Dec 2026, SPK6618H): 4 satellites, 33–38 dB-Hz, all in the position |
-| e5b (1207.14 MHz, 10/20 MS/s) | Galileo E5b (I/NAV) | 🧪 | 🧪 | ⏳ | 🧪 | none yet: recording with the SPK6618H planned |
-| e5b | BeiDou B2b (B-CNAV3) | 🧪 | 🧪 | ⏳ | 🧪 | none yet; the scale of the seconds of week is to be confirmed (stage 14) |
+| e5b (1207.14 MHz, 10/20 MS/s) | Galileo E5b (I/NAV) | ✅ | 🧪 | ⏳ | 🧪 | own recording at a window (19 Dec 2026, SPK6618H): 5 satellites, 30–40 dB-Hz, 4 ephemerides; position with 4 B2b, residuals 0.5 m |
+| e5b | BeiDou B2b (B-CNAV3) | ✅ | 🧪 | ⏳ | 🧪 | same recording: 5 satellites, 32–44 dB-Hz, 4 ephemerides; below 35 dB-Hz many frames are lost |
 | e5b | BeiDou B2I | – | – | – | – | band plan only |
 | l2 (1227.60 MHz) | GPS L2C | – | – | – | – | band plan only |
 | g2 (1245.78 MHz) | GLONASS L2OF | – | – | – | – | band plan only |
@@ -106,8 +106,8 @@ recordings work too.
 * **Double peaks:** two alarms in the third run (G02, G26) without any other
   sign of spoofing, not explained yet. None in the two runs with the
   SPK6618H (18 December 2026).
-* **E5b band (stage 14):** tested with synthetic signals only. Open: a recording
-  of real signals and a live run with the HackRF.
+* **E5b band (stage 14):** first real recording evaluated (19 December 2026).
+  Open: a live run with the HackRF; weak B2b satellites lose many frames.
 * **Other bands** (live from the start like the L5 band: reading process, gap
   detection by common code shift): GPS L2C, Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
   band plans only, processing is a future stage.

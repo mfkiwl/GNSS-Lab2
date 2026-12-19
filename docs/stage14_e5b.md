@@ -12,9 +12,9 @@ July 2020) – alone or together from the same file.
 | 3 | Messages: I/NAV on E5b, B-CNAV3 with LDPC(162,81) | done |
 | 4 | Position of each system alone or jointly, command line | done |
 | 5 | Live operation, gap search, user interface | done |
-| 6 | Real signals | **open** |
+| 6 | Real signals | done – own antenna (19 December 2026); live with the HackRF open |
 
-So far tested with synthetic signals only (files, never transmitted).
+Synthetic test signals are only ever written to files, never transmitted.
 
 ```bash
 gnsslab record e5b.bin --band e5b --duration 120     # multi-band antenna needed
@@ -66,8 +66,8 @@ B2b_I of the BeiDou-3 MEO and IGSO satellites: 10230 chips at 10.23 Mchip/s,
 
 Table 7-2 of the ICD prints a scale factor of 3 for the seconds of week (SOW).
 With 20 bits, a range up to 604799 s and one frame per second the field can
-only count single seconds, so GNSS-Lab reads it that way. A real recording has
-to confirm this.
+only count single seconds, so GNSS-Lab reads it that way. The real recording
+below confirms it.
 
 **Not included: PPP-B2b.** The GEO satellites send precise orbit and clock
 corrections on this carrier, specified in a document of its own. They are
@@ -100,10 +100,38 @@ the start of a synthetic recording.
 `gnsslab gaps` knows the band as well (`--band e5b`, or from the centre
 frequency). The whole milliseconds come from the E5b pilot only.
 
+## First real signals (19 December 2026)
+
+120 s at 20 MS/s with the SPK6618H indoors at a window (LNA 24 dB, VGA 30 dB,
+level −16 dBFS). One gap of 22.36 ms at 110 s, found by `gnsslab gaps`; the
+tracking was evaluated up to there.
+
+| Satellite | C/N0 [dB-Hz] | Messages with valid CRC |
+|---|---|---|
+| E10, E12, E16 | 39–40 | 54 of 54 pages each |
+| E31 | 33.5 | 46 of 47 pages |
+| E25 | 29.5 | lost after 29 s, no ephemeris |
+| C36 | 43.9 | 109 of 110 frames |
+| C29 | 34.9 | 78 of 110 frames |
+| C30 | 34.3 | 44 of 110 frames |
+| C40 | 34.2 | 29 of 88 frames, lost after 90 s |
+| C39 | 31.8 | lost after 8 s, none |
+
+- **Position** with 4 E5b and 4 B2b satellites: 90 epochs, residuals 0.5 m,
+  spread 1.0 / 0.9 / 1.4 m (east / north / up), PDOP 4.2, inside the square of
+  the reference. Bias between the two systems: −0.1 m.
+- **Time:** the page timing of E5b and the B2b seconds of week (one count per
+  frame) give the same time for all satellites, within their travel times.
+- **Doppler:** orbits and carriers agree within 1.3 Hz for all eight satellites.
+- **Weak B2b satellites** lose many frames: at 34–35 dB-Hz 33 to 71 % were
+  decoded, the E5b satellite at 33.5 dB-Hz lost one page. The message still
+  came through, since every type is repeated every few seconds.
+- The B2b satellites also send message types 1 and 4, which the ICD of 2020
+  does not describe. They are counted, but not read.
+
 ## Open
 
-- A recording of real signals: code and message checks above all, the SOW
-  scale of B2b, the page timing of E5b, C/N0 at 10 and 20 MS/s.
+- A better LDPC decoder (soft decision) for weak B2b satellites.
 - Live run with the HackRF.
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

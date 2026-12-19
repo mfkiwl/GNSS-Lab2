@@ -14,7 +14,8 @@ The LDPC code is that of B-CNAV1/2 with its own 81 × 162 parity-check matrix
 (6.2.2; the encoding example of the ICD's annex is reproduced by the tests).
 SOW is the BDT at the first chip of the frame's preamble (7.3) – the time
 mark. Table 7-2 prints a scale factor of 3 for it; with 20 bits, a range up to
-604799 s and one frame per second it can only count single seconds.
+604799 s and one frame per second it can only count single seconds. Confirmed
+with real signals (19 December 2026): one count per frame, same time as E5b.
 
 Message types (figures 6-3 to 6-5): 10 the complete ephemeris, 30 week, clock,
 group delay, BDGIM ionosphere, BDT–UTC, EOP and health, 40 BDT–GNSS offset
