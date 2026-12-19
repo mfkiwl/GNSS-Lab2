@@ -12,7 +12,7 @@ July 2020) – alone or together from the same file.
 | 3 | Messages: I/NAV on E5b, B-CNAV3 with LDPC(162,81) | done |
 | 4 | Position of each system alone or jointly, command line | done |
 | 5 | Live operation, gap search, user interface | done |
-| 6 | Real signals | done – own antenna (19 December 2026); live with the HackRF open |
+| 6 | Real signals | done – own antenna, recording and live (19 December 2026) |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -129,9 +129,24 @@ tracking was evaluated up to there.
 - The B2b satellites also send message types 1 and 4, which the ICD of 2020
   does not describe. They are counted, but not read.
 
+## First live run (19 December 2026)
+
+10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
+--stationary`): no data gap, no lost channel, no finding of the guard.
+
+- First position after 98 s, then one every second to the end (502), with 5 to
+  7 satellites (4 E5b, 3 B2b) and residuals of 0.3 m at the end.
+- Compute load 57 % of a core with 7 channels.
+- **The searches set the pace:** Galileo took 10 s; three satellites were ready
+  after 45 s. The B2b search went on to its 200-ms stage and took 81 s, and the
+  position had to wait for it. B2b satellites then need only 4 s for time mark
+  and ephemeris.
+- Two weak satellites (C29, E25) were found but not confirmed after these long
+  searches; C29 came with the next one.
+
 ## Open
 
+- A faster first position: shorter or split B2b search at the start.
 - A better LDPC decoder (soft decision) for weak B2b satellites.
-- Live run with the HackRF.
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
