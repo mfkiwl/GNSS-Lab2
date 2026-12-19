@@ -144,9 +144,26 @@ tracking was evaluated up to there.
 - Two weak satellites (C29, E25) were found but not confirmed after these long
   searches; C29 came with the next one.
 
+### Faster first position
+
+The same B2b search took 16 s in a replay instead of 81 s live. Reason: live on
+macOS the search process runs on the efficiency cores, so that it does not slow
+down the tracking (stage 7). Changed for the L5 and the E5b band in real time:
+
+- Until the first position the search runs on the fast cores, as long as the
+  compute load stays below 60 %; afterwards on the efficiency cores again.
+- The first search of each system has only its short stage (20 ms). What it
+  finds is tracked at once. The 200-ms searches follow, first for the system
+  with the fewest satellites.
+
+Replay of the recording above in real time (10 MS/s, search priority as with the
+HackRF, no stored ephemerides): before, no position within 107 s; after, the
+first position at 27 s in two runs. What remains is the time the satellites need
+to send their ephemerides. Not yet confirmed live with the HackRF.
+
 ## Open
 
-- A faster first position: shorter or split B2b search at the start.
+- Confirm the faster start with the HackRF, also on the L5 band.
 - A better LDPC decoder (soft decision) for weak B2b satellites.
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

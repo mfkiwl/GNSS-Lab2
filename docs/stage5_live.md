@@ -50,6 +50,9 @@ seconds. It therefore runs in its own process, so the tracking does not stall.
 
 * **First search:** 20 ms, with fewer than 4 detections 200 ms (like
   `staged_search`).
+* **L5 and E5b band in real time:** the 20-ms search of every system first, the
+  200-ms searches after them; until the first position on the fast cores
+  ([stage 14](stage14_e5b.md)).
 * **Afterwards:** every 30 s with 200 ms for all PRNs not tracked; as long as
   fewer than 4 channels run, already after 5 s.
 * **Start values:** when a result arrives, its section is already seconds

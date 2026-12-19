@@ -499,6 +499,7 @@ def _l5_receiver(**par):
     rx._jump_until, rx._next_release, rx._next_fade, rx.guard = -1.0, 0.0, 0, None
     rx.messages, rx._new, rx._message, rx._last = [], [], None, []
     rx._search_info, rx.search_seen, rx.search_log = None, {}, []
+    rx.solutions, rx._ex, rx._long_started = [], None, False
     return rx
 
 
@@ -573,6 +574,54 @@ def test_gap_with_few_weak_l5_satellites():
     assert not run([2100.0] * 4, now=34.0)                        # no dip: not even searched
 
 
+def test_fast_band_searches_short_first_and_on_fast_cores():
+    """L5 and E5b band in real time: one short search per system, then the long one
+    first for the system with the fewest satellites; until the first position on
+    the fast cores. A replay keeps both stages in one search."""
+    from concurrent.futures import ProcessPoolExecutor
+    from types import SimpleNamespace
+    from gnsslab import live, position as po
+    sent = []
+
+    class Pool(ProcessPoolExecutor):
+        def __init__(self):                                    # no process needed
+            pass
+
+        def submit(self, fn, iq, start, fs, free, stages, n, system, *a):
+            sent.append((system, tuple(stages), a[-1]))
+            return SimpleNamespace(done=lambda: True, result=lambda: {
+                "system": system, "compute_time": 1.0, "found": []})
+
+    for blocking in (False, True):
+        sent.clear()
+        rx = _l5_receiver(predict=False)
+        rx.par.systems = ("e5b", "b2b")
+        rx.source.blocking = blocking
+        rx._realtime = lambda: not blocking
+        rx._last = []
+        rx._search, rx._peaks, rx.searches, rx.next_search = None, None, 0, 0
+        rx._next_system, rx._full_noted, rx._searches_of = 0, False, {}
+        rx._ring = lambda system: SimpleNamespace(latest=lambda n: (None, 0))
+        rx._search_offset = lambda system: (None, "", False)
+        rx._ex = Pool()
+        rx._executor = lambda rx=rx: rx._ex
+        rx._adopt = lambda res: None
+        for k in range(4):
+            if k == 1:                                          # found by the first search
+                _l5_channels(rx, 3, 0)
+                rx.channels = {po.sat_id("e5b", i): SimpleNamespace(
+                    system="e5b", eph=None) for i in range(1, 4)}
+            if k == 3:
+                rx.solutions = [None]                           # position reached
+            rx.ring.end = max(rx.ring.end, rx.next_search)
+            rx._check_search()
+        if blocking:
+            assert sent[0] == ("e5b", (20, 200), None) and sent[1] == ("b2b", (20, 200), None)
+        else:
+            assert sent == [("e5b", (20,), False), ("b2b", (20,), False),
+                            ("b2b", (200,), False), ("e5b", (200,), True)]
+
+
 def test_l5_searches_pause_and_skip_released():
     from types import SimpleNamespace
     from gnsslab import live, position as po
@@ -587,6 +636,7 @@ def test_l5_searches_pause_and_skip_released():
         rx._search, rx._peaks, rx.searches = finished(), None, 3
         rx.next_search, rx._next_system, rx._full_noted = 0, 2, False
         rx._searches_of, rx._adopt = {}, lambda res: None
+        rx._long_started = True                  # not the choice after the first round
         rx._released = {po.sat_id("l5", 1): 3700.0, po.sat_id("l5", 2): 50.0}
         rx._ring = lambda system: SimpleNamespace(latest=lambda n: (None, 0))
         rx._search_offset = lambda system: (None, "", False)

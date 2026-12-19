@@ -107,8 +107,8 @@ recordings work too.
   sign of spoofing, not explained yet. None in the two runs with the
   SPK6618H (18 December 2026).
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
-  (19 December 2026). Open: the B2b search at the start takes 81 s; weak B2b
-  satellites lose many frames.
+  (19 December 2026). Open: the faster first position (27 s in a replay) is to be
+  confirmed with the HackRF, also on L5; weak B2b satellites lose many frames.
 * **Other bands** (live from the start like the L5 band: reading process, gap
   detection by common code shift): GPS L2C, Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
   band plans only, processing is a future stage.

@@ -569,8 +569,15 @@ def _lower_priority(background: bool = False) -> None:
         pass
     if background and hasattr(os, "PRIO_DARWIN_BG"):    # pragma: no cover - macOS only
         # real time only: on a replay the slow cores would only make it slower
+        _background(True)
+
+
+def _background(on: bool) -> None:
+    """macOS: move this process into the background band (efficiency cores) or
+    back to the fast cores. Elsewhere nothing happens."""
+    if hasattr(os, "PRIO_DARWIN_BG"):                   # pragma: no cover - macOS only
         try:
-            os.setpriority(os.PRIO_DARWIN_PROCESS, 0, os.PRIO_DARWIN_BG)
+            os.setpriority(os.PRIO_DARWIN_PROCESS, 0, os.PRIO_DARWIN_BG if on else 0)
         except OSError:
             pass
 
@@ -955,7 +962,7 @@ class EphemerisCache:
 def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
                stages: Sequence[int], min_sats: int, system: str = "gps",
                offset_hz: Optional[float] = None, offset_source: str = "",
-               offset_prior: bool = False) -> dict:
+               offset_prior: bool = False, background: Optional[bool] = None) -> dict:
     """Searches in iq (runs in its own process). Stages: integration times [ms].
 
     The next stage only runs if fewer than min_sats were found. Galileo uses
@@ -963,8 +970,11 @@ def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
     offset known from the clock drift of the position fix or from an earlier
     GPS search (same oscillator); it replaces the estimate of this search in
     the plausibility check. offset_prior: offset_hz is only a stored start
-    value, checked against the detections (see check_plausibility).
+    value, checked against the detections (see check_plausibility). background:
+    run this search on the efficiency cores or not (macOS; None: as it is).
     """
+    if background is not None:
+        _background(background)
     from . import acquisition
     from .acquisition import AcqParams, acquire
     # two FFT threads: tracking (one core), split and hackrf_transfer keep theirs
@@ -1286,6 +1296,7 @@ class LiveReceiver:
         self._almanac_new = 0
         self._searches_of: Dict[str, int] = {}      # searches per system (full search cycle)
         self._next_system = 0               # searches alternate between the systems
+        self._long_started = False          # L5/E5b band: order after the short searches chosen
         self._released: Dict[int, float] = {}       # unhealthy satellites: not searched until …
         self._next_release = 0.0
         self.gps_offset_hz: Optional[float] = None  # from the last reliable GPS search
@@ -1589,6 +1600,12 @@ class LiveReceiver:
         if self.ring.end < self.next_search or self._peaks is not None:
             return
         systems = list(self.par.systems) or ["gps"]
+        if self.searches == len(systems) > 1 and not self._long_started \
+                and systems[0] in FAST_CODES:
+            self._long_started = True
+            # the short searches are through: the long one first where most is missing
+            count = {s: sum(lc.system == s for lc in self.channels.values()) for s in systems}
+            self._next_system = systems.index(min(systems, key=lambda s: count[s]))
         system = systems[self._next_system % len(systems)]
         all_prns = SYSTEM_INFO[system][2]
         t = self.ring.end / self.fs
@@ -1617,6 +1634,11 @@ class LiveReceiver:
             free, skipped, why = self._predict(system, free)
             livedetail.remember_skipped(self, system, skipped)
         stages = tuple(self.par.first_search_ms) if first else (self.par.research_ms,)
+        if first and system in FAST_CODES and not self.source.blocking:
+            # L5 and E5b band: what the short stage finds is tracked at once. The long
+            # stage took 81 to 195 s (live 18 and 19 Dec 2026) and held up even
+            # satellites found before; it follows as a search of its own
+            stages = stages[:1]
         stages = tuple(search_ms(system, m) for m in stages)
         n = max(stages) * samples_per_ms(self.fs)
         if self.ring.end - int(0.1 * self.fs) < n:
@@ -1639,7 +1661,8 @@ class LiveReceiver:
             min_sats = min(min_sats, 2)
         offset, source, prior = self._search_offset(system)
         self._search = self._executor().submit(search_job, iq, start, self.fs, free, stages,
-                                               min_sats, system, offset, source, prior)
+                                               min_sats, system, offset, source, prior,
+                                               self._search_background(system))
         self._search_info = {"t": t, "system": system, "skipped": skipped}
         self.searches += 1
         self._next_system += 1
@@ -1649,9 +1672,18 @@ class LiveReceiver:
                     + (f", {len(skipped)} below the horizon skipped ({why})" if skipped else "")
                     + ") running …")
         gap = self.par.research_every_s if len(self.channels) >= self.par.min_sats else 5.0
-        if len(systems) > 1 and first:
+        if first and (len(systems) > 1 or system in FAST_CODES):
             gap = 0.5                                 # search the other system right away
         self.next_search = self.ring.end + int(gap * self.fs)
+
+    def _search_background(self, system: str) -> Optional[bool]:
+        """L5 and E5b band in real time: until the first position the search runs on
+        the fast cores (there is little to track yet; on the efficiency cores of
+        an Apple M5 it took five times as long), afterwards in the background."""
+        if system not in FAST_CODES or not self._realtime() \
+                or not isinstance(self._ex, ProcessPoolExecutor):
+            return None
+        return bool(self.solutions) or (self.load() or 0.0) > 0.6
 
     def _observer(self) -> Optional[tuple]:
         """(GPS seconds since the epoch at the newest sample, ECEF position, source)
