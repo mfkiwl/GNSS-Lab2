@@ -3130,6 +3130,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.settings = settings or _settings()
         take_over_drift(self.settings)
         self.acq_dict = None
+        self.closing = False
         self.workers = []
 
         central = QtWidgets.QWidget()
@@ -3292,6 +3293,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         def failed(text):
             end()
+            if self.closing:
+                return
             self.log("ERROR: " + text.splitlines()[0])
             QtWidgets.QMessageBox.critical(self, "GNSS-Lab – error", text)
 
@@ -3469,6 +3472,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.settings.setValue("fc_mhz", self.fc.value())
         self.settings.setValue("geometry", self.saveGeometry())
         self._save_splitters()
+        self.closing = True
+        if self.workers:                            # a step of tabs 1-5 is still running:
+            import multiprocessing                  # its processes have no more work to do
+            for p in multiprocessing.active_children():
+                p.terminate()
         for w in self.workers:
             w.wait(2000)
         super().closeEvent(ev)
@@ -3528,7 +3536,11 @@ def main(argv=None):
         window.file.setText(args[0])
         window.file_changed()
     window.show()
-    return app.exec()
+    code = app.exec()
+    if any(w.isRunning() for w in window.workers):  # a computation that cannot be interrupted:
+        window.settings.sync()                      # everything is saved, do not wait for it
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":

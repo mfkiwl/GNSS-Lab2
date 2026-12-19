@@ -38,6 +38,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import wait as futures_wait
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -548,6 +549,29 @@ def _lower_priority(background: bool = False) -> None:
             os.setpriority(os.PRIO_DARWIN_PROCESS, 0, os.PRIO_DARWIN_BG)
         except OSError:
             pass
+
+
+def _search_process(background: bool = False) -> None:
+    """Start of the search process: low priority, and it ends with the receiver's
+    process (after a forced quit it would wait for work for ever)."""
+    import multiprocessing as mp
+    _lower_priority(background)
+    parent = mp.parent_process()
+    if parent is not None:
+        def watch() -> None:
+            parent.join()
+            os._exit(1)
+        threading.Thread(target=watch, daemon=True).start()
+
+
+def _end_executor(ex) -> None:
+    """End the search at once. shutdown() alone lets a running search finish, and
+    Python waits for it when the program ends: after closing the window on the
+    L5 band up to two minutes (19 Dec 2026)."""
+    processes = list((getattr(ex, "_processes", None) or {}).values())
+    ex.shutdown(wait=False, cancel_futures=True)
+    for p in processes:
+        p.terminate()
 
 
 def _source_spec(src: Source) -> tuple:
@@ -1148,6 +1172,7 @@ class LiveReceiver:
         self.next_pos = 0
         self.next_search = int(0.1 * self.fs)
         self.searches = 0
+        self._stop: Optional[threading.Event] = None    # set: run() is to end
         self._search = None
         self._search_info: Optional[dict] = None    # the running (or last) search
         self.search_seen: Dict[int, dict] = {}      # newest search result per satellite
@@ -1262,7 +1287,7 @@ class LiveReceiver:
                 try:
                     import multiprocessing as mp
                     self._ex = ProcessPoolExecutor(1, mp_context=mp.get_context("spawn"),
-                                                   initializer=_lower_priority,
+                                                   initializer=_search_process,
                                                    initargs=(self._realtime(),))
                 except (OSError, ValueError):
                     self._ex = None
@@ -1510,7 +1535,11 @@ class LiveReceiver:
 
     def _check_search(self, wait: bool = False) -> None:
         if self._search is not None:
-            if not (wait or self._search.done()):
+            while wait and not self._search.done():     # replay: until done or stopped
+                if self._stop is not None and self._stop.is_set():
+                    return
+                futures_wait([self._search], timeout=0.1)
+            if not self._search.done():
                 return
             try:
                 res = self._search.result()
@@ -2967,7 +2996,7 @@ class LiveReceiver:
             callback: Optional[Callable[[dict], None]] = None,
             interval: float = 1.0, duration: Optional[float] = None) -> dict:
         """Runs until stopped, end of source or `duration` seconds of signal. Returns the last state."""
-        stop = stop or threading.Event()
+        stop = self._stop = stop or threading.Event()
         self.source.start()
         next_cb = time.time() + interval
         try:
@@ -2987,7 +3016,7 @@ class LiveReceiver:
             self.source.stop()
             self.source.wait(5.0)
             if self._ex is not None:
-                self._ex.shutdown(wait=False, cancel_futures=True)
+                _end_executor(self._ex)
             if self.osnma is not None:
                 self.osnma.save_chains()        # root key for the next run
         if self.detail is not None:             # the last state fills every tab

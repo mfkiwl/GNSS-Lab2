@@ -717,3 +717,30 @@ def test_details_for_the_interface(live_file):
     assert [m["ok"] for m in msgs if m["ok"] is False] == []
     r.detail = (("no such view",), None)
     assert "KeyError" in r.state()["detail"]["error"]
+
+
+def _long_job(path):
+    open(path, "w").close()
+    time.sleep(60)
+
+
+def test_running_search_does_not_hold_up_the_end(tmp_path):
+    """19 Dec 2026: after closing the window the program stayed until the running
+    L5 search was done (two minutes). The search process is ended at once."""
+    rx = live.LiveReceiver(live.Source(2e6), live.LiveParams(guard=False))
+    ex = rx._executor()
+    begun = tmp_path / "begun"
+    job = ex.submit(_long_job, str(begun))
+    end = time.time() + 20
+    while not begun.exists() and time.time() < end:
+        time.sleep(0.02)
+    assert begun.exists()
+    process = list(ex._processes.values())[0]
+    t = time.time()
+    live._end_executor(ex)
+    process.join(5)
+    assert not process.is_alive() and time.time() - t < 5
+    end = time.time() + 5
+    while not job.done() and time.time() < end:
+        time.sleep(0.02)
+    assert job.done()
