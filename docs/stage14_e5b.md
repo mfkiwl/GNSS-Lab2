@@ -150,8 +150,15 @@ if the phase error changes within a few ms (simulation). Same recording:
 C39 now has time mark and ephemeris, but was tracked for 8 s only. Such a short
 satellite used to end the positions of all others in `pos`; now it counts while
 it is there. The position itself stays the same (90 epochs, spread 1.0 / 0.9 /
-1.4 m). The change works on the decoding only, not on the tracking loop; live it
-has not been tried yet.
+1.4 m). The change works on the decoding only, not on the tracking loop.
+
+Live with the HackRF (19 December 2026, 10 min, no stored ephemerides): first
+position after 29 s, then one every second (571), no data gap, no lost channel,
+no finding of the guard, compute load 52 % with 6 channels as before. Both
+tracked B2b satellites (C29, C39) had 35 to 40 dB-Hz and gave their ephemeris
+after 11 s. None was as weak as the 34 dB-Hz of the recording, so the gain for
+such satellites is not shown live. The geometry was poor (PDOP 15); the height
+moved by 13 m during the run.
 
 ## First live run (19 December 2026)
 
@@ -200,7 +207,8 @@ Galileo or BeiDou.
 
 ## Open
 
-- Weak B2b satellites live with the smoothed carrier phase; the loop itself still
-  loses the weakest ones (C39, C40).
+- Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
+  or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
+- Satellites found by the long search but "not confirmed" every time (C36, E31).
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
