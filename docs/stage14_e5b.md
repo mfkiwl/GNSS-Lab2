@@ -180,7 +180,24 @@ On the L5
 recording of 17 December 2026 it stayed below 6 in 873 tries, and the two weak
 satellites C24 and G14 went from 1 of 9 to 9 of 9. It takes 0.15 s per weak satellite. In the replay C39, C40, C30 and E25 are now
 all taken. The tracking does not hold all of them: C40 was lost after 5 s, C39
-after 15 s, C30 after 74 s. Not tried live yet.
+after 15 s, C30 after 74 s.
+
+Live with the HackRF (19 December 2026, 21:43, 10 min, no stored ephemerides):
+
+- The long searches brought in C29, C39 (29–30 dB-Hz in the search) and later
+  E10 (34 dB-Hz); none was dropped as "not confirmed". C36 and E31 were not
+  found at all this time.
+- C39 and E10 were kept to the end, C29 was lost twice, after 150 and 166 s.
+- First position after 29 s, then one every second (571), no data gap, no finding
+  of the guard, compute load 49 to 59 %. Only three satellites were strong: with
+  them and C35 alone there would have been no position at that time.
+- **The position was poor:** residuals around 3 m (below 1 m in the runs before),
+  about 20 m away from the mean of the first live run, and 25 m of drift in the
+  last minute. Two causes, judged by the satellite errors at the position of the
+  first run: the strong E11 and E25 were off by a constant −5 and +4 m
+  (reflections at the window are likely, not proven), and the weak C35 and E10
+  wandered by 5 to 10 m. With 6 to 7 satellites for 5 unknowns nothing averages
+  this out.
 
 ## First live run (19 December 2026)
 
@@ -231,5 +248,7 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- Pilot tracking of E5b-Q.
+- Weak satellites in the filter: their code error (5 to 10 m, slow) is larger than
+  the filter assumes.
+- Pilot tracking of E5b-Q (the signal without data: steadier tracking when weak).
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
