@@ -498,6 +498,7 @@ def _l5_receiver(**par):
     rx.channels, rx.lost, rx._released, rx._reacq = {}, {}, {}, []
     rx._jump_until, rx._next_release, rx._next_fade, rx.guard = -1.0, 0.0, 0, None
     rx.messages, rx._new, rx._message, rx._last = [], [], None, []
+    rx._search_info, rx.search_seen, rx.search_log = None, {}, []
     return rx
 
 
@@ -683,3 +684,36 @@ def test_satellites_given_up_just_before_the_gap_are_searched_too():
     assert sorted(x["sid"] for x in rx._reacq) == sorted(
         [po.sat_id("e5a", p) for p in (1, 2, 3)] + [po.sat_id("b2a", 32)])
     assert rx._recent_losses == [] and not rx.channels
+
+
+def test_details_for_the_interface(live_file):
+    """Details of tabs 2-5: collected only on request; an error while collecting
+    them is reported in the state and does not stop the receiver."""
+    from gnsslab import livedetail
+    path, sz, _ = live_file
+    q = live.FileSource(path, sz.fs, speed=0, duration=14.0)
+    r = live.LiveReceiver(q, live.LiveParams(fs=sz.fs, wait_for_search=True, guard=False,
+                                             research_every_s=1000))
+    z = r.run()
+    assert "detail" not in z
+    r.detail = (("tracking", "navigation"), None)
+    d = r.state()["detail"]
+    assert set(d) == {"tracking", "navigation"}
+    sid = d["tracking"]["sid"]
+    c = d["tracking"]["channels"][0]
+    start = next(s for s in sz.sats if s.prn == c["sid"])
+    assert len(c["t"]) == len(c["cn0"]) == len(c["doppler"]) > 50
+    np.testing.assert_allclose(np.diff(c["t"]), livedetail.STEP_S, rtol=1e-3)
+    assert abs(np.nanmedian(c["doppler"]) - sz.measured_doppler(start)) < 15
+    assert c["pll"] and c["locked"] > 0.9
+    tail = d["tracking"]["track"]                       # the last 3 s, on the bit raster
+    v = r.channels[sid].tracker
+    assert tail.prn == sid and 2900 <= len(tail) <= 3000
+    assert (tail.k0 - v.bit_boundary) % 20 == 0
+    assert tail.data["ip"].base is not v.data["ip"]
+    msgs = d["navigation"]["channels"][0]["messages"]
+    assert msgs and all(m["length"] == 6.0 for m in msgs)
+    # a subframe cut off by the end of the window is no error
+    assert [m["ok"] for m in msgs if m["ok"] is False] == []
+    r.detail = (("no such view",), None)
+    assert "KeyError" in r.state()["detail"]["error"]

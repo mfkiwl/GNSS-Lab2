@@ -611,3 +611,74 @@ def test_gui_fixed_antenna_setting(app, tmp_path):
     w = MainWindow(settings)
     assert w.live_tab.fixed_on.isChecked()
     w.close()
+
+
+def test_gui_live_views_in_step_tabs(app, tmp_path):
+    """Live run: tabs 2-5 show a live page each; the receiver collects only the
+    details of the tab on the screen, and the recording page comes back."""
+    from PySide6 import QtCore
+    from gnsslab import livedetail
+    from gnsslab.gui import MainWindow
+    from gnsslab import position as po
+    f = po.maidenhead_square("JO31jf")
+    sz, _ = po.scenario_from_orbits(f["lat"], f["lon"], 75.0, 300626.0, 25.0, fs=2e6,
+                                    max_sats=5, ppm=0.5, seed=4)
+    path = str(tmp_path / "live.bin")
+    generate_file(path, sz, 25.0)
+    settings = QtCore.QSettings(str(tmp_path / "test.ini"), QtCore.QSettings.IniFormat)
+    w = MainWindow(settings)
+    w.file.setText(path)
+    w.file_changed()
+    w.fs.setValue(2.0)
+    lt, lp = w.live_tab, w.live_panels
+    steps = (w.acq_tab, w.track_tab, w.nav_tab, w.pos_tab)
+    assert all(lp.pages[t][0].isHidden() for t in steps)          # no switch before a run
+    w.tabs.setCurrentWidget(w.track_tab)
+    lt.source.setCurrentIndex(2)
+    lt.start()
+    rx = lt.worker.rx
+    assert all(lp.pages[t][0].currentIndex() == 1 for t in steps)
+    assert rx.detail == (("tracking",), None)
+    seen = set()
+    t0, chosen = time.time(), None
+    while lt.worker is not None and time.time() - t0 < 180:
+        app.processEvents()
+        time.sleep(0.01)
+        z = lp.state
+        if z and not z.get("finished"):
+            seen.add(tuple(z.get("detail", {})))
+            table = lp.panels["tracking"].table
+            if chosen is None and table.rowCount() >= 3:
+                table.selectRow(2)                                # kept over the updates
+                chosen = table.item(2, 0).data(QtCore.Qt.UserRole)
+                assert rx.detail == (("tracking",), chosen)
+    for _ in range(10):
+        app.processEvents()
+    assert lt.worker is None and seen <= {("tracking",)} and seen
+    assert "ERROR" not in w.log_view.toPlainText()
+    # the last state fills every tab
+    p = lp.panels
+    assert set(lp.details) == set(livedetail.VIEWS)
+    n = lt.table.rowCount()
+    assert p["tracking"].sid == chosen and n >= 5
+    assert p["tracking"].table.rowCount() == p["navigation"].table.rowCount() == n
+    assert p["tracking"].table.item(0, 1).text() == "locked"
+    states = [p["search"].table.item(i, 1).text() for i in range(p["search"].table.rowCount())]
+    assert states.count("tracked") == n and "not found" in states
+    assert p["search"].log.rowCount() >= 1
+    assert p["navigation"].table.item(0, 6).text() == "received"
+    top = [p["navigation"].tree.topLevelItem(i).text(0)
+           for i in range(p["navigation"].tree.topLevelItemCount())]
+    assert top[0] == "Ephemeris" and "SF 1" in top
+    assert "Locator" in p["position"].text.text() and "finished" in p["position"].head.text()
+    assert len(lp.details["position"]["t"]) >= 1
+    # the channel plots of the selected satellite
+    p["tracking"].subtabs.setCurrentIndex(1)
+    assert len(p["tracking"].p_iq.listDataItems()) == 2
+    # a new search of the recording brings the recording page back
+    w.acq_tab.refine.setValue(0)
+    w.acq_tab.start()
+    _wait(app, w)
+    assert lp.pages[w.acq_tab][0].currentIndex() == 0 and w.acq_tab.results
+    assert lp.pages[w.nav_tab][0].currentIndex() == 1
+    w.close()

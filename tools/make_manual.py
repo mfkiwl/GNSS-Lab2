@@ -284,6 +284,15 @@ gnsslab live --system both                      # live with the HackRF"""))
       "at the operators). Double click "
       "enlarges a plot; the positions of the splitters are kept.</p>")
     a(figure(shots, "tab6_live.png", "Tab 6: live operation (replay of a synthetic recording)"))
+    a(PAGE + "<h3>Tabs 2–5 during a live run</h3>")
+    a("<p>With the first live run tabs 2–5 get a switch <i>Recording | Live</i>. The live "
+      "page shows this step of the running receiver: the newest search result of every "
+      "satellite and the list of searches (tab 2), C/N0, Doppler and lock of all channels "
+      "and the correlator values of the chosen one (tab 3), the messages decoded in the "
+      "last minute with the ephemeris of the chosen satellite (tab 4), and the course of "
+      "position, residuals, satellites and PDOP over 10 minutes (tab 5). The results of "
+      "the recording stay on the page <i>Recording</i>.</p>")
+    a(figure(shots, "tab4_navigation_live.png", "Tab 4 during a live run"))
 
     # ---------------------------------------------------------------- 6
     a(PAGE + "<h2>6 Command line</h2>")

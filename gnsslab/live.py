@@ -50,11 +50,12 @@ from . import estimation as es
 from . import guard as gd
 from . import hackrf
 from . import inav
+from . import livedetail
 from . import navigation as nv
 from . import osnma
 from . import position as po
 from . import sbas
-from .acquisition import samples_per_ms
+from .acquisition import AcqParams, samples_per_ms
 from .constants import F_L1, PRNS
 from .iq import get_format
 from .tracking import MODE_PLL, ChannelStart, ChannelTracker, DataLost, TrackParams
@@ -923,7 +924,7 @@ def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
     acquisition.FFT_WORKERS = SEARCH_FFT_WORKERS
     n = samples_per_ms(fs)
     t0 = time.time()
-    best = None
+    best, seen = None, []
     offset, reliable, given = None, False, False
     for ms in stages:
         ms = search_ms(system, ms)
@@ -948,13 +949,18 @@ def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
         found = [{"prn": k.prn, "system": system, "doppler": float(k.doppler),
                   "code_start": float(start + k.code_phase_samples),
                   "cn0": float(k.cn0_dbhz), "ms": ms} for k in res.channels if k.ok]
+        if best is None or len(found) >= len(best):
+            seen = [{"prn": k.prn, "ok": bool(k.ok), "detected": bool(k.detected),
+                     "significance": float(k.significance), "doppler": float(k.doppler),
+                     "cn0": float(k.cn0_dbhz) if k.detected else None}
+                    for k in res.channels]
         if best is None or len(found) > len(best):
             best = found
             offset, reliable = res.offset_hz, bool(res.offset_reliable)
             given = taken
         if len(best) >= min_sats:
             break
-    return {"found": best or [], "compute_time": time.time() - t0,
+    return {"found": best or [], "channels": seen, "compute_time": time.time() - t0,
             "stages": list(stages), "prns": len(prns), "system": system,
             "offset_hz": offset, "offset_reliable": reliable,
             "offset_given": given, "offset_source": offset_source,
@@ -1056,6 +1062,7 @@ class LiveChannel:
     d1: Dict[int, "d1nav.D1Subframe"] = field(default_factory=dict)  # B1I: by absolute period
     glo_strings: int = 0                           # GLONASS: strings in the window
     glo_have: list = field(default_factory=list)   # … and their numbers m
+    glo_msgs: list = field(default_factory=list)   # … and the strings themselves
     l5msgs: Dict[int, object] = field(default_factory=dict)   # L5 band: by absolute period
     l5note: str = ""                               # L5 band: state of the ephemeris
     time_mark: Optional[tuple] = None              # (absolute code period, transmit time)
@@ -1142,6 +1149,13 @@ class LiveReceiver:
         self.next_search = int(0.1 * self.fs)
         self.searches = 0
         self._search = None
+        self._search_info: Optional[dict] = None    # the running (or last) search
+        self.search_seen: Dict[int, dict] = {}      # newest search result per satellite
+        self.search_log: deque = deque(maxlen=50)
+        self.search_threshold = AcqParams().z_threshold
+        # details for tabs 2–5 of the user interface (livedetail): None or
+        # (views, selected satellite); set by the interface, read in state()
+        self.detail: Optional[tuple] = None
         self._ex = None
         self.first_fix_s: Optional[float] = None
         self.note = "waiting for data …"
@@ -1510,6 +1524,7 @@ class LiveReceiver:
                 self.next_search = self.ring.end
                 return
             self._search = None
+            livedetail.remember_search(self, res, self._search_info or {})
             self._adopt(res)
             if not self.source.blocking and res.get("system") in L5_BAND \
                     and self.searches >= len(self.par.systems) \
@@ -1546,6 +1561,7 @@ class LiveReceiver:
                     else self.par.full_search_every)
         if self.par.predict and count % every != every - 1:
             free, skipped, why = self._predict(system, free)
+            livedetail.remember_skipped(self, system, skipped)
         stages = tuple(self.par.first_search_ms) if first else (self.par.research_ms,)
         stages = tuple(search_ms(system, m) for m in stages)
         n = max(stages) * samples_per_ms(self.fs)
@@ -1570,6 +1586,7 @@ class LiveReceiver:
         offset, source, prior = self._search_offset(system)
         self._search = self._executor().submit(search_job, iq, start, self.fs, free, stages,
                                                min_sats, system, offset, source, prior)
+        self._search_info = {"t": t, "system": system, "skipped": skipped}
         self.searches += 1
         self._next_system += 1
         label = f"{SYSTEM_INFO[system][3]} " if len(systems) > 1 else ""
@@ -2239,7 +2256,7 @@ class LiveReceiver:
                 self._almanac_new += len(new)
                 if self.par.cache:
                     self.cache.remember_almanacs(self.almanac.items)
-        lc.glo_strings = len(ch.strings)
+        lc.glo_strings, lc.glo_msgs = len(ch.strings), ch.strings
         lc.glo_have = sorted({s.m for s in ch.strings})
         tm = ch.time_mark()
         how = f"string {ch.strings[0].m}" if ch.strings else ""
@@ -2714,6 +2731,12 @@ class LiveReceiver:
             if self.d2.geos or self.d2.grid else None,
         }
         self._new = []
+        if self.detail is not None:
+            views, sid = self.detail
+            try:
+                z["detail"] = livedetail.collect(self, views, sid)
+            except Exception as e:             # noqa: BLE001 – a display must not stop the receiver
+                z["detail"] = {"error": f"{type(e).__name__}: {e}"}
         if last is not None:
             la, lo, h = last.lla
             week = self._week()
@@ -2967,6 +2990,8 @@ class LiveReceiver:
                 self._ex.shutdown(wait=False, cancel_futures=True)
             if self.osnma is not None:
                 self.osnma.save_chains()        # root key for the next run
+        if self.detail is not None:             # the last state fills every tab
+            self.detail = (livedetail.VIEWS, self.detail[1])
         z = self.state()
         z["finished"] = True
         if callback:

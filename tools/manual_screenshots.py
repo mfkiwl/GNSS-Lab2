@@ -42,7 +42,7 @@ def main(path: str, out: str) -> None:
     w.file.setText(path)
     w.file_changed()
 
-    def shot(i: int) -> None:
+    def shot(i: int, what: str = "") -> None:
         w.tabs.setCurrentIndex(i)
         # a neutral name in the file field instead of the temporary path
         w.file.blockSignals(True)
@@ -55,7 +55,7 @@ def main(path: str, out: str) -> None:
         for _ in range(30):
             app.processEvents()
             time.sleep(0.01)
-        name = os.path.join(out, f"tab{i + 1}_{TABS[i]}.png")
+        name = os.path.join(out, f"tab{i + 1}_{TABS[i]}{what}.png")
         w.grab().save(name)
         print("saved", name)
         w.file.blockSignals(True)
@@ -89,6 +89,7 @@ def main(path: str, out: str) -> None:
     for _ in range(30):
         app.processEvents()
     shot(5)
+    shot(3, "_live")                      # live page of tab 4
     w.close()
 
 

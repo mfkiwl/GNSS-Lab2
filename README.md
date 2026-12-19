@@ -20,7 +20,7 @@ automatically with synthetic data (see [Inspiration](#inspiration)).
 > Generated GPS signals must never be transmitted.
 
 **Manual:** [docs/GNSS-Lab-Manual.pdf](docs/GNSS-Lab-Manual.pdf) – user manual
-(PDF, 21 pages) with installation, quick start, all tabs of the user interface
+(PDF, 22 pages) with installation, quick start, all tabs of the user interface
 with screenshots, command line reference, live operation, guard, OSNMA, EGNOS and
 troubleshooting.
 
@@ -133,6 +133,9 @@ The **user interface** guides you through the stages in six tabs:
    newest fix red) – also in the live tab.
 6. **Live:** HackRF reception (or replay) with channel list, sky view and a position every second,
    plus the guard's traffic light and check table against jamming and spoofing.
+
+During a live run tabs 2–5 show their step of the running receiver on a page of their own
+(switch *Recording | Live*).
 
 *File → Generate test signal* creates a synthetic recording without any
 hardware. The program remembers its settings and the last file opened.
@@ -292,8 +295,11 @@ gnsslab/
   sbas.py          stage 6D: EGNOS/SBAS – tracking (2 ms symbols), Viterbi, messages, corrections
   plots.py         plots for the command line (matplotlib)
   hackrf.py        recording via hackrf_transfer (receive only, transmit options blocked)
+  hackrfreader.py  live: reads hackrf_transfer in a process of its own
   cli.py           command line `gnsslab`
   gui.py           user interface (PySide6 + pyqtgraph)
+  gui_live.py      user interface: live pages of tabs 2–5
+  livedetail.py    details of the live receiver for these pages
   desktop.py       desktop icons for macOS, Linux, Windows
   resources/       app icon (PNG, ICO, ICNS), Galileo E1 code tables, BeiDou B1C code
                    parameters and LDPC matrices

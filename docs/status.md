@@ -11,7 +11,7 @@ written to files, never transmitted.
 * **Live (replay):** `gnsslab live --file …`, a recording replayed through
   the live receiver.
 * **Live (HackRF):** `gnsslab live` at the antenna, in real time.
-* **GUI:** the step tabs 2–5 and the live tab 6.
+* **GUI:** the step tabs 2–5 (recording and live page) and the live tab 6.
 
 **Marks:**
 

@@ -177,6 +177,28 @@ appear as separate lines in between. Ctrl+C ends the run and prints a summary.
 
 ## User interface
 
+**Tabs 2–5 during a live run.** With the first live run each step tab gets a
+switch *Recording | Live*. The live page shows this step of the running
+receiver (or of a replay), updated twice a second:
+
+* **2 · Satellite search:** newest search result of every satellite (tracked,
+  found, not found, below the horizon, lost) with significance, C/N0 and
+  Doppler, and a list of the last searches with their duration.
+* **3 · Tracking:** C/N0, Doppler and lock of all channels over the last 36 s;
+  for the satellite chosen in the table the prompt values, early/prompt/late
+  and the discriminators of the last 3 s.
+* **4 · Navigation:** the messages decoded in the last minute per satellite,
+  their errors, satellite time, and the ephemeris and newest messages of the
+  chosen satellite.
+* **5 · Position:** text, sky view, cloud and radar as in tab 6, plus the
+  course over 10 min: east/north/up, residuals, satellites used and PDOP.
+
+The last state stays after the run. The recording page keeps the results of
+the file and comes back when a step is run for a recording. The receiver
+collects the details (`gnsslab/livedetail.py`) only for the tab on the screen,
+and tab 6 is drawn only while it is in front: drawing shares the computing
+time with the tracking. The command line collects nothing.
+
 Tab **6 · Live**:
 
 * **Controls:** choose the source (HackRF, or replay in real time or as fast

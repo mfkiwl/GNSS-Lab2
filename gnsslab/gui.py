@@ -272,13 +272,14 @@ STEP_SYSTEMS = (("GPS", ("gps",)), ("Galileo", ("galileo",)),
                 ("L5 band: BeiDou B2a", ("b2a",)))
 L5_BAND = ("l5", "e5a", "b2a")
 SYSTEM_NAMES = {"gps": "GPS", "galileo": "Galileo", "beidou": "BeiDou", "glonass": "GLONASS",
-                "l5": "GPS L5", "e5a": "Galileo E5a", "b2a": "BeiDou B2a"}
+                "l5": "GPS L5", "e5a": "Galileo E5a", "b2a": "BeiDou B2a",
+                "b1i": "BeiDou B1I"}
 PERIOD_MS = {"gps": 1, "galileo": 4, "beidou": 10, "glonass": 1,
              "l5": 1, "e5a": 1, "b2a": 1}                                # code period
 MIN_ACQ_MS = {"gps": 1, "galileo": 40, "beidou": 80, "glonass": 1,
               "l5": 10, "e5a": 10, "b2a": 20}                            # shortest search
 PRN_RANGE = {"gps": (1, 32), "galileo": (1, 36), "beidou": (19, 58), "glonass": (1, 14),
-             "l5": (1, 32), "e5a": (1, 36), "b2a": (19, 58)}
+             "l5": (1, 32), "e5a": (1, 36), "b2a": (19, 58), "b1i": (1, 63)}
 
 
 def _band_offset(system: str, fc: float) -> float:
@@ -299,6 +300,8 @@ def _sat_text(system: str, prn: int) -> str:
         return f"E{prn:02d}"
     if system == "beidou":
         return f"C{prn:02d}"
+    if system == "b1i":
+        return f"C{prn:02d}i"
     if system == "glonass":
         from .glonass import label
         return label(prn)
@@ -476,7 +479,7 @@ def _bar_ticks(systems) -> tuple:
             prns = {"gps": [1, 8, 16, 24, 32], "galileo": [1, 9, 18, 27, 36],
                     "beidou": [19, 29, 39, 49, 58], "glonass": [1, 4, 8, 11, 14],
                     "l5": [1, 8, 16, 24, 32], "e5a": [1, 9, 18, 27, 36],
-                    "b2a": [19, 29, 39, 49, 58]}[sys_]
+                    "b2a": [19, 29, 39, 49, 58], "b1i": [1, 16, 32, 48, 63]}[sys_]
         else:
             prns = list(range(first, last + 1, 2 if sys_ == "gps" else 3))
             if prns[-1] != last:
@@ -641,6 +644,45 @@ def _note(text, compact=True):
     lbl.setStyleSheet(f"color: {_color('grey')};")
     lbl.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
     return lbl
+
+
+def _draw_channel(tr, coh_ms: int, p_iq, p_iqtime, p_epl, p_disc) -> None:
+    """Prompt I/Q, early/prompt/late and discriminators of one channel (tab 3)."""
+    d, t = tr.data, tr.t
+    for p in (p_iq, p_iqtime, p_epl, p_disc):
+        p.clear()
+    # coherent sums as in the PLL (coh ms from the bit boundary), otherwise 1 ms
+    gal = tr.system in ("galileo", "beidou")  # pilot per code period
+    coh = 1 if gal else coh_ms
+    b0 = 0 if gal or tr.bit_boundary is None else tr.bit_boundary
+    nb = (len(tr) - b0) // coh
+    ip = d["ip"][b0:b0 + nb * coh].reshape(nb, coh).sum(axis=1)
+    qp = d["qp"][b0:b0 + nb * coh].reshape(nb, coh).sum(axis=1)
+    tb = t[b0:b0 + nb * coh:coh]
+    pll = d["mode"][b0:b0 + nb * coh:coh] == MODE_PLL
+    p_iq.plot(ip[~pll], qp[~pll], pen=None, symbol="o", symbolSize=3,
+                   symbolPen=None, symbolBrush=pg.mkBrush(150, 150, 150, 80))
+    p_iq.plot(ip[pll], qp[pll], pen=None, symbol="o", symbolSize=3,
+                   symbolPen=None, symbolBrush=pg.mkBrush(31, 119, 180, 110))
+    what = {"galileo": "of the pilot E1-C per 4 ms code period",
+            "beidou": "of the pilot B1C_p per 10 ms code period"}
+    p_iq.setTitle(f"{tr.name}: prompt I/Q " + what.get(tr.system, f"as {coh} ms sums")
+                       + " – locked: two clouds on the I axis", size="10pt")
+    p_iqtime.plot(tb, ip, pen=pg.mkPen("#1f77b4", width=1), name="I")
+    p_iqtime.plot(tb, qp, pen=pg.mkPen("#ff7f0e", width=1), name="Q")
+
+    def smooth(x, n=50):
+        return np.convolve(x, np.ones(n) / n, mode="same")
+    for (ki, kq, name, color) in (("ie", "qe", "Early", "#2ca02c"),
+                                  ("ip", "qp", "Prompt", "#1f77b4"),
+                                  ("il", "ql", "Late", "#d62728")):
+        p_epl.plot(t, smooth(np.hypot(d[ki], d[kq])), pen=pg.mkPen(color, width=1.5),
+                        name=name)
+    p_disc.plot(t, d["e_dll"], pen=pg.mkPen("#1f77b4", width=1), name="DLL",
+                     connect="finite")
+    p_disc.plot(t, d["e_pll"], pen=pg.mkPen("#ff7f0e", width=1), name="PLL",
+                     connect="finite")
+    p_disc.setYRange(-0.3, 0.3)
 
 
 # ---------------------------------------------------------------- tab: recording
@@ -1102,6 +1144,7 @@ class AcqTab(QtWidgets.QWidget):
 
     def show_result(self, r):
         self.results, self.iq, path, systems = r
+        self.main.live_panels.show_recording(self)
         self.save_button.setEnabled(True)
         self.main.acq_dict = {"_file": path, "_systems": tuple(systems),
                               "results": [res.as_dict() for res in self.results]}
@@ -1367,6 +1410,7 @@ class TrackTab(QtWidgets.QWidget):
             then()
 
     def show_tracks(self, tracks):
+        self.main.live_panels.show_recording(self)
         self.tracks = tracks
         self.save_button.setEnabled(bool(tracks))
         self.tab.setRowCount(0)
@@ -1434,41 +1478,8 @@ class TrackTab(QtWidgets.QWidget):
         tr = next(s for s in self.tracks if s.prn == prn and s.system == system)
         if len(tr) < 2:
             return
-        d, t = tr.data, tr.t
-        for p in (self.p_iq, self.p_iqtime, self.p_epl, self.p_disc):
-            p.clear()
-        # coherent sums as in the PLL (coh ms from the bit boundary), otherwise 1 ms
-        gal = tr.system in ("galileo", "beidou")  # pilot per code period
-        coh = 1 if gal else (self.par.coh_ms if self.par else int(self.coh.currentText()))
-        b0 = 0 if gal or tr.bit_boundary is None else tr.bit_boundary
-        nb = (len(tr) - b0) // coh
-        ip = d["ip"][b0:b0 + nb * coh].reshape(nb, coh).sum(axis=1)
-        qp = d["qp"][b0:b0 + nb * coh].reshape(nb, coh).sum(axis=1)
-        tb = t[b0:b0 + nb * coh:coh]
-        pll = d["mode"][b0:b0 + nb * coh:coh] == MODE_PLL
-        self.p_iq.plot(ip[~pll], qp[~pll], pen=None, symbol="o", symbolSize=3,
-                       symbolPen=None, symbolBrush=pg.mkBrush(150, 150, 150, 80))
-        self.p_iq.plot(ip[pll], qp[pll], pen=None, symbol="o", symbolSize=3,
-                       symbolPen=None, symbolBrush=pg.mkBrush(31, 119, 180, 110))
-        what = {"galileo": "of the pilot E1-C per 4 ms code period",
-                "beidou": "of the pilot B1C_p per 10 ms code period"}
-        self.p_iq.setTitle(f"{tr.name}: prompt I/Q " + what.get(tr.system, f"as {coh} ms sums")
-                           + " – locked: two clouds on the I axis", size="10pt")
-        self.p_iqtime.plot(tb, ip, pen=pg.mkPen("#1f77b4", width=1), name="I")
-        self.p_iqtime.plot(tb, qp, pen=pg.mkPen("#ff7f0e", width=1), name="Q")
-
-        def smooth(x, n=50):
-            return np.convolve(x, np.ones(n) / n, mode="same")
-        for (ki, kq, name, color) in (("ie", "qe", "Early", "#2ca02c"),
-                                      ("ip", "qp", "Prompt", "#1f77b4"),
-                                      ("il", "ql", "Late", "#d62728")):
-            self.p_epl.plot(t, smooth(np.hypot(d[ki], d[kq])), pen=pg.mkPen(color, width=1.5),
-                            name=name)
-        self.p_disc.plot(t, d["e_dll"], pen=pg.mkPen("#1f77b4", width=1), name="DLL",
-                         connect="finite")
-        self.p_disc.plot(t, d["e_pll"], pen=pg.mkPen("#ff7f0e", width=1), name="PLL",
-                         connect="finite")
-        self.p_disc.setYRange(-0.3, 0.3)
+        coh = self.par.coh_ms if self.par else int(self.coh.currentText())
+        _draw_channel(tr, coh, self.p_iq, self.p_iqtime, self.p_epl, self.p_disc)
 
     def save(self):
         if not self.tracks:
@@ -1587,6 +1598,7 @@ class NavTab(QtWidgets.QWidget):
         self.show_result()
 
     def show_result(self):
+        self.main.live_panels.show_recording(self)
         self.save_button.setEnabled(bool(self.channels))
         self.tab.setRowCount(0)
         for k in self.channels:
@@ -2204,6 +2216,7 @@ class PosTab(QtWidgets.QWidget):
                                   carrier_offset_hz=offset_hz)
 
     def show_result(self):
+        self.main.live_panels.show_recording(self)
         z = self.summ
         self.save_button.setEnabled(bool(z))
         for p in (self.p_sky, self.p_cloud, self.p_res):
@@ -2288,6 +2301,118 @@ class PosTab(QtWidgets.QWidget):
 
 
 # ---------------------------------------------------------------- tab: live
+
+def _live_text(z: dict) -> str:
+    """Position, time, accuracy and corrections of a live state as HTML (tabs 5 and 6)."""
+    # position
+    s, zz = z["solution"], z["summary"]
+    if s is None:
+        lines = ["<span style='font-size:14pt'>No position yet</span>",
+                 z["note"] or ""]
+    else:
+        d = s["dop"]
+        stale = s["age_s"] > 5
+        grey = _color("grey")
+        head = (f"<span style='color:{_color('red')}'><b>Last position "
+                f"{s['age_s']:.0f} s ago</b> – currently no solution: {z['note']}</span>"
+                if stale else "")
+        lines = [
+            head,
+            f"<span style='font-size:15pt{'; color:' + grey if stale else ''}'><b>"
+            f"{s['lat']:.6f}° N &nbsp; {s['lon']:.6f}° E</b></span>",
+            f"<span style='font-size:13pt'>Locator <b>{s['locator']}</b> &nbsp; height "
+            f"{s['height']:.0f} m &nbsp; <b>{s['time_utc']} UTC</b></span>",
+            f"{len(s['satellites'])} satellites "
+            f"({', '.join(s.get('names') or map(str, s['satellites']))}) · "
+            f"PDOP {d['pdop']:.1f} · HDOP {d['hdop']:.1f} · residuals {s['rms']:.1f} m"
+            + (f" · GPS–Galileo bias {s['isb_m']:+.1f} m" if s.get("isb_m") is not None
+               else "")
+            + (f" · GPS–BeiDou bias {s['isb_bds_m']:+.1f} m"
+               if s.get("isb_bds_m") is not None else ""),
+            f"Speed <b>{s['speed']:.1f} m/s</b> ({3.6 * s['speed']:.0f} km/h)"
+            + (f" · clock drift {s['drift_ppm']:+.3f} ppm" if s.get("drift_ppm") is not None
+               else "") if s.get("speed") is not None else "",
+            f"First position after {z['first_fix_s']:.1f} s",
+        ]
+        if zz:
+            sp = zz["spread_m"]
+            lines.append(f"Mean of the last {zz['epochs']} solutions: {zz['lat']:.6f}° "
+                         f"{zz['lon']:.6f}° {zz['locator']} · spread E/N/U "
+                         f"{sp['east']:.1f}/{sp['north']:.1f}/{sp['up']:.1f} m")
+            if zz.get("clock_drift_ppm") is not None:
+                lines.append(f"Receiver clock drift {zz['clock_drift_ppm']:+.3f} ppm")
+            for p in zz.get("checks", []):
+                color = _color("green") if p["ok"] else _color("red")
+                lines.append(f"<span style='color:{color}'>{'✓' if p['ok'] else '✗'}</span> "
+                             f"{p['text']}")
+    if s is not None and s.get("space_weather"):
+        lines.append(f"Space weather: {s['space_weather']}")
+    o = z.get("osnma")
+    if o and o.get("transmitting"):
+        lines.append(f"OSNMA: {o['summary']}")
+    b = z.get("sbas")
+    if b is not None:
+        sats = ", ".join(f"S{c['prn']} {c['status']}"
+                         + (f" ({c['cn0']:.0f} dB-Hz)" if c["cn0"] is not None else "")
+                         for c in b["channels"]) or "searching …"
+        lines.append(f"EGNOS: {sats}"
+                     + (f" · corrected: {len(b['corrected'])} GPS satellites"
+                        if b["corrected"] else ""))
+        pl = (z.get("solution") or {}).get("integrity")
+        if pl and pl.get("available"):
+            lines.append(f"EGNOS protection levels: <b>HPL {pl['hpl']:.0f} m</b>, "
+                         f"<b>VPL {pl['vpl']:.0f} m</b> ({len(pl['sats'])} GPS satellites"
+                         + (f"; not covered: {', '.join(po.sat_label(p) for p in pl['left_out'])}"
+                            if pl["left_out"] else "")
+                         + (f"; {sbas.grid_note(pl)}" if sbas.grid_note(pl) else "") + ")")
+        elif pl:
+            lines.append(f"EGNOS protection levels: not available – {pl.get('reason', '')}")
+    return "<br>".join(x for x in lines if x)
+
+
+def _draw_live(z: dict, exact, p_sky, p_cloud, p_radar, radar_label) -> None:
+    """Sky view, cloud and radar of a live state (tabs 5 and 6)."""
+    s, zz, chans = z["solution"], z["summary"], z["channels"]
+    # sky view
+    sats = {}
+    for k in chans:
+        if k["az"] is None:
+            continue
+        rejected = s is not None and k["prn"] in s["rejected"]
+        color = "#d62728" if rejected else ("#1f77b4" if k["used"] else "#999999")
+        sats[_sat_name(k)] = (k["az"], k["el"], color)
+    _sky(p_sky, sats)
+
+    # position cloud relative to the moving mean
+    p_cloud.clear()
+    if zz and z["points"]:
+        pts = np.array(z["points"])
+        r = po.enu_matrix(zz["lat"], zz["lon"])
+        enu = (pts[:, :3] - np.array(zz["ecef"])) @ r.T
+        t = pts[:, 3]
+        brushes = [pg.intColor(int(255 * (x - t[0]) / max(t[-1] - t[0], 1e-9)), 300,
+                               maxValue=200) for x in t]
+        p_cloud.addItem(pg.ScatterPlotItem(enu[:, 0], enu[:, 1], size=6, brush=brushes,
+                                                pen=None))
+        p_cloud.plot([enu[-1, 0]], [enu[-1, 1]], pen=None, symbol="o", symbolSize=12,
+                          symbolBrush=None, symbolPen=pg.mkPen("k", width=2))
+        p_cloud.plot([0], [0], pen=None, symbol="+", symbolSize=18,
+                          symbolPen=pg.mkPen("r", width=2))
+        extent = max(30.0, 1.2 * float(np.abs(enu[-120:, :2]).max()))
+        p_cloud.setRange(xRange=(-extent, extent), yRange=(-extent, extent))
+    # radar view: deviation from the exact position, fading (τ = 4 s)
+    ref = exact
+    if ref is not None and zz and z["points"]:
+        from . import radar
+        pts = np.array(z["points"])
+        enu_x = radar.deviations(pts[:, :3], ref)
+        sig = pts[:, 4] if pts.shape[1] > 4 else None
+        rz = _radar(p_radar, enu_x, pts[-1, 3] - pts[:, 3], tau=radar.TAU_LIVE,
+                    sigmas=sig)
+        radar_label.setText(_radar_text(rz))
+    else:
+        _radar(p_radar, note="" if ref is None else "waiting for the first position")
+        radar_label.setText("")
 
 class LiveWorker(QtCore.QThread):
     """Runs the live receiver in its own thread."""
@@ -2788,6 +2913,8 @@ class LiveTab(QtWidgets.QWidget):
         self.sbas_on.setEnabled(False)
         self.wide_on.setEnabled(False)
         self.text.setText("Running – satellite search …")
+        self.last_state = None
+        m.live_panels.begin(self.worker.rx)
         self.worker.start()
 
     def stop(self, wait=False):
@@ -2814,6 +2941,9 @@ class LiveTab(QtWidgets.QWidget):
         if "runtime_s" not in z:
             self.status.setText(z.get("error") or "finished")
             return
+        if (z["summary"] or {}).get("clock_drift_ppm") is not None:
+            store_drift(z["summary"]["clock_drift_ppm"], self._drift_origin, z["summary"])
+        self.last_state = z
         parts = [f"{z['source']}: {z['runtime_s']:.0f} s"]
         if z["level_dbfs"] is not None:
             parts.append(f"level {z['level_dbfs']:.1f} dBFS")
@@ -2835,6 +2965,14 @@ class LiveTab(QtWidgets.QWidget):
             parts.append("<b>finished</b>")
         self.status.setText(" · ".join(parts))
         self._show_guard(z.get("guard"))
+        m.live_panels.show_state(z)
+        if m.on_screen(self) or z.get("finished"):
+            self.draw(z)
+
+    def draw(self, z: dict) -> None:
+        """Tables and plots of this tab; left out while another tab is on the
+        screen (drawing takes computing time from the tracking)."""
+        m = self.main
         self._show_d2(z.get("d2"))
         self._show_aircraft(z.get("aircraft"))
         self._show_satstatus(z.get("satstatus"))
@@ -2863,112 +3001,9 @@ class LiveTab(QtWidgets.QWidget):
                     it.setToolTip(tip)
                 self.table.setItem(i, j, it)
 
-        # position
-        s, zz = z["solution"], z["summary"]
-        if s is None:
-            lines = ["<span style='font-size:14pt'>No position yet</span>",
-                     z["note"] or ""]
-        else:
-            d = s["dop"]
-            stale = s["age_s"] > 5
-            grey = _color("grey")
-            head = (f"<span style='color:{_color('red')}'><b>Last position "
-                    f"{s['age_s']:.0f} s ago</b> – currently no solution: {z['note']}</span>"
-                    if stale else "")
-            lines = [
-                head,
-                f"<span style='font-size:15pt{'; color:' + grey if stale else ''}'><b>"
-                f"{s['lat']:.6f}° N &nbsp; {s['lon']:.6f}° E</b></span>",
-                f"<span style='font-size:13pt'>Locator <b>{s['locator']}</b> &nbsp; height "
-                f"{s['height']:.0f} m &nbsp; <b>{s['time_utc']} UTC</b></span>",
-                f"{len(s['satellites'])} satellites "
-                f"({', '.join(s.get('names') or map(str, s['satellites']))}) · "
-                f"PDOP {d['pdop']:.1f} · HDOP {d['hdop']:.1f} · residuals {s['rms']:.1f} m"
-                + (f" · GPS–Galileo bias {s['isb_m']:+.1f} m" if s.get("isb_m") is not None
-                   else "")
-                + (f" · GPS–BeiDou bias {s['isb_bds_m']:+.1f} m"
-                   if s.get("isb_bds_m") is not None else ""),
-                f"Speed <b>{s['speed']:.1f} m/s</b> ({3.6 * s['speed']:.0f} km/h)"
-                + (f" · clock drift {s['drift_ppm']:+.3f} ppm" if s.get("drift_ppm") is not None
-                   else "") if s.get("speed") is not None else "",
-                f"First position after {z['first_fix_s']:.1f} s",
-            ]
-            if zz:
-                sp = zz["spread_m"]
-                lines.append(f"Mean of the last {zz['epochs']} solutions: {zz['lat']:.6f}° "
-                             f"{zz['lon']:.6f}° {zz['locator']} · spread E/N/U "
-                             f"{sp['east']:.1f}/{sp['north']:.1f}/{sp['up']:.1f} m")
-                if zz.get("clock_drift_ppm") is not None:
-                    lines.append(f"Receiver clock drift {zz['clock_drift_ppm']:+.3f} ppm")
-                    store_drift(zz["clock_drift_ppm"], self._drift_origin, zz)
-                for p in zz.get("checks", []):
-                    color = _color("green") if p["ok"] else _color("red")
-                    lines.append(f"<span style='color:{color}'>{'✓' if p['ok'] else '✗'}</span> "
-                                 f"{p['text']}")
-        if s is not None and s.get("space_weather"):
-            lines.append(f"Space weather: {s['space_weather']}")
-        o = z.get("osnma")
-        if o and o.get("transmitting"):
-            lines.append(f"OSNMA: {o['summary']}")
-        b = z.get("sbas")
-        if b is not None:
-            sats = ", ".join(f"S{c['prn']} {c['status']}"
-                             + (f" ({c['cn0']:.0f} dB-Hz)" if c["cn0"] is not None else "")
-                             for c in b["channels"]) or "searching …"
-            lines.append(f"EGNOS: {sats}"
-                         + (f" · corrected: {len(b['corrected'])} GPS satellites"
-                            if b["corrected"] else ""))
-            pl = (z.get("solution") or {}).get("integrity")
-            if pl and pl.get("available"):
-                lines.append(f"EGNOS protection levels: <b>HPL {pl['hpl']:.0f} m</b>, "
-                             f"<b>VPL {pl['vpl']:.0f} m</b> ({len(pl['sats'])} GPS satellites"
-                             + (f"; not covered: {', '.join(po.sat_label(p) for p in pl['left_out'])}"
-                                if pl["left_out"] else "")
-                             + (f"; {sbas.grid_note(pl)}" if sbas.grid_note(pl) else "") + ")")
-            elif pl:
-                lines.append(f"EGNOS protection levels: not available – {pl.get('reason', '')}")
-        self.text.setText("<br>".join(x for x in lines if x))
-
-        # sky view
-        sats = {}
-        for k in chans:
-            if k["az"] is None:
-                continue
-            rejected = s is not None and k["prn"] in s["rejected"]
-            color = "#d62728" if rejected else ("#1f77b4" if k["used"] else "#999999")
-            sats[_sat_name(k)] = (k["az"], k["el"], color)
-        _sky(self.p_sky, sats)
-
-        # position cloud relative to the moving mean
-        self.p_cloud.clear()
-        if zz and z["points"]:
-            pts = np.array(z["points"])
-            r = po.enu_matrix(zz["lat"], zz["lon"])
-            enu = (pts[:, :3] - np.array(zz["ecef"])) @ r.T
-            t = pts[:, 3]
-            brushes = [pg.intColor(int(255 * (x - t[0]) / max(t[-1] - t[0], 1e-9)), 300,
-                                   maxValue=200) for x in t]
-            self.p_cloud.addItem(pg.ScatterPlotItem(enu[:, 0], enu[:, 1], size=6, brush=brushes,
-                                                    pen=None))
-            self.p_cloud.plot([enu[-1, 0]], [enu[-1, 1]], pen=None, symbol="o", symbolSize=12,
-                              symbolBrush=None, symbolPen=pg.mkPen("k", width=2))
-            self.p_cloud.plot([0], [0], pen=None, symbol="+", symbolSize=18,
-                              symbolPen=pg.mkPen("r", width=2))
-            extent = max(30.0, 1.2 * float(np.abs(enu[-120:, :2]).max()))
-            self.p_cloud.setRange(xRange=(-extent, extent), yRange=(-extent, extent))
-        # radar view: deviation from the exact position, fading (τ = 4 s)
-        ref = self.main.pos_tab.exact_position()
-        if ref is not None and zz and z["points"]:
-            from . import radar
-            pts = np.array(z["points"])
-            enu_x = radar.deviations(pts[:, :3], ref)
-            sig = pts[:, 4] if pts.shape[1] > 4 else None
-            rz = _radar(self.p_radar, enu_x, pts[-1, 3] - pts[:, 3], tau=radar.TAU_LIVE,
-                        sigmas=sig)
-            self.radar_label.setText(_radar_text(rz))
-        else:
-            _radar(self.p_radar, note="" if ref is None else "waiting for the first position")
-            self.radar_label.setText("")
+        self.text.setText(_live_text(z))
+        _draw_live(z, m.pos_tab.exact_position(), self.p_sky, self.p_cloud, self.p_radar,
+                   self.radar_label)
 
     def _show_guard(self, g):
         from .guard import LEVELS
@@ -3130,12 +3165,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.nav_tab = NavTab(self)
         self.pos_tab = PosTab(self)
         self.live_tab = LiveTab(self)
+        self.live_tab.last_state = None
         self.tabs.addTab(self.record_tab, "1 · Recording")
         self.tabs.addTab(self.acq_tab, "2 · Satellite search")
         self.tabs.addTab(self.track_tab, "3 · Tracking")
         self.tabs.addTab(self.nav_tab, "4 · Navigation")
         self.tabs.addTab(self.pos_tab, "5 · Position")
         self.tabs.addTab(self.live_tab, "6 · Live")
+        from .gui_live import LivePanels
+        self.live_panels = LivePanels(self)         # live pages of tabs 2–5
 
         self.log_view = QtWidgets.QPlainTextEdit()
         self.log_view.setReadOnly(True)
@@ -3179,6 +3217,10 @@ class MainWindow(QtWidgets.QMainWindow):
         h.addAction("About GNSS-Lab", self.about)
 
     # ---- helpers for the tabs
+    def on_screen(self, tab) -> bool:
+        """Is this tab the one in front?"""
+        return self.tabs.currentWidget() is tab
+
     def log(self, text):
         self.log_view.appendPlainText(text)
 
