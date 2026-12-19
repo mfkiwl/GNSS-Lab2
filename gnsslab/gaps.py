@@ -24,6 +24,9 @@ Besides GPS L1 the bands of their own are supported (find_gaps(band=…)):
 
 * "l5" – the pilots of GPS L5, Galileo E5a and BeiDou B2a. Their secondary
   codes (NH20, CS100, Weil 100) give the whole ms modulo 20 and 100;
+* "e5b" – the pilot of Galileo E5b (CS100) and BeiDou B2b. B2b has neither pilot
+  nor secondary code and a new symbol every ms: it shows the gap, but not its
+  whole ms;
 * "glonass" – the channels of the G1 band, each at its carrier offset. The sign
   changes of the meander give the whole ms modulo 20.
 
@@ -86,14 +89,17 @@ class _Sig:
     cn0: float = 0.0
 
 
-BANDS = {"gps": ("gps",), "l5": ("l5", "e5a", "b2a"), "glonass": ("glonass",)}
+BANDS = {"gps": ("gps",), "l5": ("l5", "e5a", "b2a"), "glonass": ("glonass",),
+         "e5b": ("e5b", "b2b")}
 
 
 def band_of(fc: Optional[float]) -> str:
     """Band of the gap search for a centre frequency ("gps" if unknown)."""
-    from . import glonass, l5
+    from . import e5b, glonass, l5
     if fc and abs(fc - l5.F_L5) < 10e6:
         return "l5"
+    if fc and abs(fc - e5b.F_E5B) < 10e6:
+        return "e5b"
     if fc and abs(fc - glonass.F_CENTER) < 5e6:
         return "glonass"
     return "gps"
@@ -102,13 +108,14 @@ def band_of(fc: Optional[float]) -> str:
 def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Optional[float],
              report) -> List[_Sig]:
     """Search for the satellites of the band at skip_ms."""
-    from . import b2a, e5a, glonass, l5
+    from . import b2a, b2b, e5a, e5b, glonass, l5
     from .acquisition import AcqParams, staged_search
     from .position import sat_id
     out = []
     for system in BANDS[band]:
         par = {"gps": AcqParams, "l5": l5.acq_params, "e5a": e5a.acq_params,
-               "b2a": b2a.acq_params, "glonass": glonass.acq_params}[system](fs=fs)
+               "b2a": b2a.acq_params, "glonass": glonass.acq_params,
+               "e5b": e5b.acq_params, "b2b": b2b.acq_params}[system](fs=fs)
         res, _ = staged_search(path, fmt, par, skip_ms=skip_ms, report=report)
         for k in res.found():
             q, sec, off = k.prn, None, 0.0
@@ -121,6 +128,12 @@ def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Opti
             elif system == "b2a":
                 code = lambda fs, n, q=q: b2a.sampled_code(q, fs, n, comp="pilot")
                 sec = b2a.secondary_pilot(q)
+            elif system == "e5b":
+                code = lambda fs, n, q=q: e5b.sampled_code(q, fs, n, comp="Q")
+                sec = e5b.secondary_q(q)
+            elif system == "b2b":
+                code = lambda fs, n, q=q: b2b.sampled_code(q, fs, n)
+                sec = np.ones(1, np.float32)     # symbols of 1 ms: whole periods, no edges
             elif system == "glonass":
                 code = lambda fs, n: glonass.sampled_code(fs, n)
                 off = glonass.offset(q, fc or glonass.F_CENTER)
@@ -238,12 +251,12 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
               progress: Optional[Callable[[float], None]] = None,
               report=lambda s: None) -> GapReport:
     """Searches a recording for dropped samples (see module text). band: "gps"
-    (GPS L1), "l5" or "glonass"; fc: centre frequency, for the GLONASS channels."""
+    (GPS L1), "l5", "e5b" or "glonass"; fc: centre frequency, for the GLONASS channels."""
     total = sample_count(path, fmt)
     end = total if duration_s is None else min(total, int((start_s + duration_s) * fs))
     if band not in BANDS:
-        raise ValueError(f"unknown band {band!r} (gps, l5, glonass)")
-    chip = {"gps": F_CHIP, "l5": 10.23e6, "glonass": 0.511e6}[band]
+        raise ValueError(f"unknown band {band!r} (gps, l5, e5b, glonass)")
+    chip = {"gps": F_CHIP, "l5": 10.23e6, "e5b": 10.23e6, "glonass": 0.511e6}[band]
     if tolerance is None:                        # jumps agree within 3/8 chip, ≥ 1.5 samples
         tolerance = max(1.5, 0.375 * fs / chip)
     if min_snr is None:                          # peak / median; noise alone stays below 3
@@ -437,6 +450,8 @@ def _whole_periods(pr: _Probe, hist: dict, g: int, frac: float, n: int,
         if not h:
             continue
         sec = pr.secondary[p]
+        if sec is not None and len(sec) < 2:
+            continue                             # B2b: nothing marks the ms
         edge, mod = (_bit_edge, 20) if sec is None else (_secondary_start, len(sec))
         e1 = edge(pr, p, g - (span_ms + 20) * n, span_ms, n)          # before the gap
         e2 = edge(pr, p, g + 20 * n, span_ms, n)                      # after it

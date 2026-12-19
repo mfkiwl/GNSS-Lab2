@@ -44,6 +44,7 @@ from . import estimation as es
 from . import live
 from . import position as po
 from . import sbas
+from .bands import E5B_BAND, FAST_CODES, L5_BAND
 from .tracking import MODE_PLL, TrackParams, load, save, starts_from_acq, track_all
 
 RESOURCES = Path(__file__).parent / "resources"
@@ -269,17 +270,20 @@ STEP_SYSTEMS = (("GPS", ("gps",)), ("Galileo", ("galileo",)),
                 # stage 10: the L5 band at 1176.45 MHz (own recording)
                 ("L5 band: GPS L5 + Galileo E5a + BeiDou B2a", ("l5", "e5a", "b2a")),
                 ("L5 band: GPS L5", ("l5",)), ("L5 band: Galileo E5a", ("e5a",)),
-                ("L5 band: BeiDou B2a", ("b2a",)))
-L5_BAND = ("l5", "e5a", "b2a")
+                ("L5 band: BeiDou B2a", ("b2a",)),
+                # stage 14: the E5b band at 1207.14 MHz (own recording)
+                ("E5b band: Galileo E5b + BeiDou B2b", ("e5b", "b2b")),
+                ("E5b band: Galileo E5b", ("e5b",)), ("E5b band: BeiDou B2b", ("b2b",)))
 SYSTEM_NAMES = {"gps": "GPS", "galileo": "Galileo", "beidou": "BeiDou", "glonass": "GLONASS",
                 "l5": "GPS L5", "e5a": "Galileo E5a", "b2a": "BeiDou B2a",
-                "b1i": "BeiDou B1I"}
+                "e5b": "Galileo E5b", "b2b": "BeiDou B2b", "b1i": "BeiDou B1I"}
 PERIOD_MS = {"gps": 1, "galileo": 4, "beidou": 10, "glonass": 1,
-             "l5": 1, "e5a": 1, "b2a": 1}                                # code period
+             "l5": 1, "e5a": 1, "b2a": 1, "e5b": 1, "b2b": 1}            # code period
 MIN_ACQ_MS = {"gps": 1, "galileo": 40, "beidou": 80, "glonass": 1,
-              "l5": 10, "e5a": 10, "b2a": 20}                            # shortest search
+              "l5": 10, "e5a": 10, "b2a": 20, "e5b": 10, "b2b": 20}      # shortest search
 PRN_RANGE = {"gps": (1, 32), "galileo": (1, 36), "beidou": (19, 58), "glonass": (1, 14),
-             "l5": (1, 32), "e5a": (1, 36), "b2a": (19, 58), "b1i": (1, 63)}
+             "l5": (1, 32), "e5a": (1, 36), "b2a": (19, 58), "b1i": (1, 63),
+             "e5b": (1, 36), "b2b": (19, 58)}
 
 
 def _band_offset(system: str, fc: float) -> float:
@@ -291,6 +295,9 @@ def _band_offset(system: str, fc: float) -> float:
     if system in L5_BAND:                       # L5 band file: centre left at L1 = on L5
         from .l5 import F_L5
         return 0.0 if abs(fc - F_L1) < 1 else F_L5 - fc
+    if system in E5B_BAND:
+        from .e5b import F_E5B
+        return 0.0 if abs(fc - F_L1) < 1 else F_E5B - fc
     return F_L1 - fc
 
 
@@ -305,8 +312,9 @@ def _sat_text(system: str, prn: int) -> str:
     if system == "glonass":
         from .glonass import label
         return label(prn)
-    if system in L5_BAND:                       # as position.sat_label: G05 L5, E11 E5a
-        return {"l5": f"G{prn:02d} L5", "e5a": f"E{prn:02d} E5a", "b2a": f"C{prn:02d} B2a"}[system]
+    if system in FAST_CODES:                    # as position.sat_label: G05 L5, E11 E5a
+        return {"l5": f"G{prn:02d} L5", "e5a": f"E{prn:02d} E5a", "b2a": f"C{prn:02d} B2a",
+                "e5b": f"E{prn:02d} E5b", "b2b": f"C{prn:02d} B2b"}[system]
     return str(prn)
 
 
@@ -350,18 +358,21 @@ def _gst_text(week_gst, tow_s) -> str:
     return text.replace(" GPS", " GST") if week is not None else text.replace(" (week", " GST (week")
 
 
-L5_UNIT = {"l5": "CNAV messages", "e5a": "F/NAV pages", "b2a": "B-CNAV2 frames"}
+L5_UNIT = {"l5": "CNAV messages", "e5a": "F/NAV pages", "b2a": "B-CNAV2 frames",
+           "e5b": "I/NAV pages", "b2b": "B-CNAV3 frames"}
+PAGES = ("e5a", "e5b")                 # Galileo: pages, also kept with a CRC error
 
 
 def _l5_messages(k) -> list:
-    """Decoded messages of an L5-band channel (CNAV, F/NAV or B-CNAV2)."""
+    """Decoded messages of an L5 or E5b band channel."""
     return list(getattr(k, "messages", None) or getattr(k, "pages", None)
                 or getattr(k, "frames", None) or [])
 
 
 def _l5_type(m) -> int:
     return int(getattr(m, "mt", None) if hasattr(m, "mt") else
-               getattr(m, "page_type", None) if hasattr(m, "page_type") else m.fields["mt"])
+               getattr(m, "page_type", None) if hasattr(m, "page_type") else
+               getattr(m, "word_type", None) if hasattr(m, "word_type") else m.fields["mt"])
 
 
 def _l5_fields(m) -> dict:
@@ -375,18 +386,19 @@ def _l5_row(k, tm) -> list:
     """Table row of an L5-band channel in the navigation tab."""
     system = _system(k)
     msgs = _l5_messages(k)
-    types = " ".join(str(_l5_type(m)) + ("*" if system == "e5a" and not m.crc_ok else "")
+    types = " ".join(str(_l5_type(m)) + ("*" if system in PAGES and not m.crc_ok else "")
                      for m in msgs) or "–"
-    ok = sum(1 for m in msgs if system != "e5a" or m.crc_ok)
+    ok = sum(1 for m in msgs if system not in PAGES or m.crc_ok)
     if tm is None:
         when = "–"
-    elif system == "e5a":
+    elif system in PAGES:
         when = _gst_text(k.week, tm["tow_s"])
-    elif system == "b2a":
+    elif system in ("b2a", "b2b"):
         when = _bdt_text(k.week, tm["tow_s"])
     else:
         when = nav.gps_time_text(k.week, tm["tow_s"])
-    scale = {"l5": "", "e5a": " (GST)", "b2a": " (BDT)"}[system]
+    scale = {"l5": "", "e5a": " (GST)", "b2a": " (BDT)", "e5b": " (GST)",
+             "b2b": " (BDT)"}[system]
     return [_sat_text(system, k.prn), k.note or "ephemeris complete", k.symbols, types,
             f"{ok}/{len(msgs)}" if msgs else "–",
             "–" if k.week is None else f"{k.week}{scale}", when]
@@ -432,13 +444,15 @@ def _known_offset(results, prior: Optional[dict] = None, system: str = "gps") ->
     confirmed start value): both share the receiver oscillator. Otherwise the
     stored clock drift of the last position fix is the start value (prior);
     the median of the Dopplers of few satellites is often kHz off."""
-    if system in L5_BAND:                      # L5 band: the GPS L5 search, prior scaled
+    if system in FAST_CODES:      # L5 (E5b) band: the GPS L5 (E5b) search, prior scaled
+        from .e5b import F_E5B
         from .l5 import F_L5
-        l5 = next((r for r in results if r.params.system == "l5" and r.offset_reliable), None)
-        if l5:
-            return {"offset_hz": l5.offset_hz, "offset_source": "the GPS L5 search"}
+        lead, what, f = ("l5", "GPS L5", F_L5) if system in L5_BAND else ("e5b", "E5b", F_E5B)
+        first = next((r for r in results if r.params.system == lead and r.offset_reliable), None)
+        if first:
+            return {"offset_hz": first.offset_hz, "offset_source": f"the {what} search"}
         if prior and prior.get("offset_hz") is not None:
-            return dict(prior, offset_hz=prior["offset_hz"] * F_L5 / F_L1)
+            return dict(prior, offset_hz=prior["offset_hz"] * f / F_L1)
         return dict(prior or {})
     gps = next((r for r in results if r.params.system == "gps" and r.offset_reliable), None)
     if gps:
@@ -479,7 +493,8 @@ def _bar_ticks(systems) -> tuple:
             prns = {"gps": [1, 8, 16, 24, 32], "galileo": [1, 9, 18, 27, 36],
                     "beidou": [19, 29, 39, 49, 58], "glonass": [1, 4, 8, 11, 14],
                     "l5": [1, 8, 16, 24, 32], "e5a": [1, 9, 18, 27, 36],
-                    "b2a": [19, 29, 39, 49, 58], "b1i": [1, 16, 32, 48, 63]}[sys_]
+                    "b2a": [19, 29, 39, 49, 58], "b1i": [1, 16, 32, 48, 63],
+                    "e5b": [1, 9, 18, 27, 36], "b2b": [19, 29, 39, 49, 58]}[sys_]
         else:
             prns = list(range(first, last + 1, 2 if sys_ == "gps" else 3))
             if prns[-1] != last:
@@ -1082,9 +1097,9 @@ class AcqTab(QtWidgets.QWidget):
         if system == "glonass":
             from .glonass import acq_params as glo_params
             return glo_params(ms=self.ms.value(), doppler_step=self.step.value(), **kw)
-        if system in L5_BAND:
-            from . import b2a, e5a, l5
-            mod = {"l5": l5, "e5a": e5a, "b2a": b2a}[system]
+        if system in FAST_CODES:
+            from . import b2a, b2b, e5a, e5b, l5
+            mod = {"l5": l5, "e5a": e5a, "b2a": b2a, "e5b": e5b, "b2b": b2b}[system]
             return mod.acq_params(ms=max(MIN_ACQ_MS[system], self.ms.value()),
                                   doppler_step=self.step.value(), **kw)
         if system == "galileo":
@@ -1120,8 +1135,8 @@ class AcqTab(QtWidgets.QWidget):
                 what = {"galileo": "Galileo E01–E36", "beidou": "BeiDou C19–C58",
                         "glonass": "GLONASS channels R-07…R+06", "l5": "GPS L5 G01–G32",
                         "e5a": "Galileo E5a E01–E36",
-                        "b2a": "BeiDou B2a C19–C58"}.get(par.system,
-                                                                       "GPS PRN 1–32")
+                        "b2a": "BeiDou B2a C19–C58", "e5b": "Galileo E5b E01–E36",
+                        "b2b": "BeiDou B2b C19–C58"}.get(par.system, "GPS PRN 1–32")
                 message(f"Searching {what}, Doppler "
                         f"±{par.doppler_max/1000:g} kHz, {par.ms} ms …")
                 res = acquire(iq, par, start_sample=start,
@@ -1570,15 +1585,16 @@ class NavTab(QtWidgets.QWidget):
         bds = [tr for tr in tt.tracks if tr.system == "beidou"]
         glo = [tr for tr in tt.tracks if tr.system == "glonass"]
         self.tracks = {(tr.system, tr.prn): tr for tr in tt.tracks}
-        from . import bcnav2, cnav, fnav, gnav
-        band = {s: [tr for tr in tt.tracks if tr.system == s] for s in L5_BAND}
+        from . import bcnav2, bcnav3, cnav, fnav, gnav
+        band = {s: [tr for tr in tt.tracks if tr.system == s] for s in FAST_CODES}
         self.channels = ((nav.decode(gps, nav.reference_from_file(self.source)) if gps else [])
                          + inav.decode(gal) + bcnav1.decode(bds) + gnav.decode(glo)
                          + cnav.decode(band["l5"]) + fnav.decode(band["e5a"])
-                         + bcnav2.decode(band["b2a"]))
+                         + bcnav2.decode(band["b2a"]) + inav.decode(band["e5b"])
+                         + bcnav3.decode(band["b2b"]))
         self.fs = tt.tracks[0].fs
         for k in self.channels:
-            if _system(k) in L5_BAND:
+            if _system(k) in FAST_CODES:
                 msgs = _l5_messages(k)
                 self.main.log(f"  {_sat_text(_system(k), k.prn)}: {len(msgs)} "
                               f"{L5_UNIT[_system(k)]} – {k.note or 'ephemeris complete'}")
@@ -1605,7 +1621,7 @@ class NavTab(QtWidgets.QWidget):
             r = self.tab.rowCount()
             self.tab.insertRow(r)
             tm = k.time_mark()
-            if _system(k) in L5_BAND:
+            if _system(k) in FAST_CODES:
                 values = _l5_row(k, tm)
                 some = bool(_l5_messages(k))
             elif _system(k) == "glonass":
@@ -1656,7 +1672,7 @@ class NavTab(QtWidgets.QWidget):
         ticks = []
         sf_colors = {1: "#4c9be8", 2: "#59c07a", 3: "#e8b04c", 4: "#b07ad8", 5: "#9aa4ad"}
         for i, k in enumerate(self.channels):
-            if _system(k) in L5_BAND:
+            if _system(k) in FAST_CODES:
                 ticks.append((i, _sat_text(_system(k), k.prn)))
                 self._draw_l5(i, k)
                 continue
@@ -1704,21 +1720,22 @@ class NavTab(QtWidgets.QWidget):
         p.setYRange(-0.5, max(1, len(self.channels)) - 0.5, padding=0.02)
 
     def _draw_l5(self, i, k):
-        """L5 band: the decoded CNAV messages (6 s), F/NAV pages (10 s) or
-        B-CNAV2 frames (3 s), coloured by type, red = CRC error."""
+        """L5 and E5b band: the decoded CNAV messages (6 s), F/NAV pages (10 s),
+        I/NAV pages (2 s), B-CNAV2 (3 s) or B-CNAV3 frames (1 s), coloured by type, red = CRC error."""
         p = self.p_bits
         system = _system(k)
-        length = {"l5": 6.0, "e5a": 10.0, "b2a": 3.0}[system]
+        length = {"l5": 6.0, "e5a": 10.0, "b2a": 3.0, "e5b": 2.0, "b2b": 1.0}[system]
         palette = ["#4c9be8", "#59c07a", "#e8b04c", "#b07ad8", "#9aa4ad", "#e87a9a"]
         for m in _l5_messages(k):
             mt = _l5_type(m)
-            bad = system == "e5a" and not m.crc_ok
+            bad = system in PAGES and not m.crc_ok
             color = QtGui.QColor("#e64646" if bad else palette[hash(mt) % len(palette)])
             color.setAlpha(110 if bad else 70)
             t0 = m.sample / self.fs
             p.addItem(pg.BarGraphItem(x0=[t0], width=[length - 0.05], y0=[i - 0.45],
                                       height=[0.9], brush=color, pen=pg.mkPen(None)))
-            txt = pg.TextItem(f"{'page' if system == 'e5a' else 'type'} {mt}", color="#333",
+            txt = pg.TextItem(f"W{mt}" if system == "e5b" else str(mt) if system == "b2b" else
+                              f"{'page' if system == 'e5a' else 'type'} {mt}", color="#333",
                               anchor=(0, 0))
             font = txt.textItem.font()
             font.setPointSizeF(8)
@@ -1893,7 +1910,7 @@ class NavTab(QtWidgets.QWidget):
         if _is_gal(k):
             self._show_galileo(k, row, value_text)
             return
-        if _system(k) in L5_BAND:
+        if _system(k) in FAST_CODES:
             tm = k.time_mark()
             if tm:
                 z = row(None, "Time mark", f"message start at sample {tm['sample']:.1f}")
@@ -1906,7 +1923,7 @@ class NavTab(QtWidgets.QWidget):
                 z.setExpanded(True)
             for m in _l5_messages(k):
                 fields = _l5_fields(m)
-                z = row(None, f"{'Page' if _system(k) == 'e5a' else 'Message type'} "
+                z = row(None, f"{'Page' if _system(k) == 'e5a' else 'Word type' if _system(k) == 'e5b' else 'Message type'} "
                         f"{_l5_type(m)}", f"at {m.sample / self.fs:.2f} s")
                 for name, v in fields.items():
                     if isinstance(v, (int, float, str)):
@@ -1972,7 +1989,7 @@ class NavTab(QtWidgets.QWidget):
             with open(path, "w", encoding="utf-8") as fh:
                 data = nav.result_dict([k for k in self.channels if _system(k) == "gps"],
                                        self.source)
-                for sys_ in ("galileo", "beidou", "glonass") + L5_BAND:
+                for sys_ in ("galileo", "beidou", "glonass") + FAST_CODES:
                     more = [k.as_dict() for k in self.channels if _system(k) == sys_]
                     if more:
                         data[sys_] = more
@@ -2139,11 +2156,11 @@ class PosTab(QtWidgets.QWidget):
             self.solutions, self.summ = [], None
             self.save_button.setEnabled(False)
             return
-        bdgim = next((k.iono for k in nt.channels if _system(k) in ("beidou", "b2a")
+        bdgim = next((k.iono for k in nt.channels if _system(k) in ("beidou", "b2a", "b2b")
                       and k.iono), None)
         from . import nequick
         neq = next(({x: k.iono[x] for x in ("ai0", "ai1", "ai2")} for k in nt.channels
-                    if _system(k) in ("galileo", "e5a") and k.iono), None) \
+                    if _system(k) in ("galileo", "e5a", "e5b") and k.iono), None) \
             if nequick.available() else None
         corr = po.Corrections(ionosphere=self.iono.isChecked(),
                               troposphere=self.tropo.isChecked(), iono_params=iono, bdgim=bdgim,
@@ -2167,9 +2184,10 @@ class PosTab(QtWidgets.QWidget):
         from .bcnav1 import BDT_WEEK_OFFSET
         from .inav import GST_WEEK_OFFSET
         offset = {"gps": 0, "galileo": GST_WEEK_OFFSET, "beidou": BDT_WEEK_OFFSET, "glonass": 0,
-                  "l5": 0, "e5a": GST_WEEK_OFFSET, "b2a": BDT_WEEK_OFFSET}
+                  "l5": 0, "e5a": GST_WEEK_OFFSET, "b2a": BDT_WEEK_OFFSET,
+                  "e5b": GST_WEEK_OFFSET, "b2b": BDT_WEEK_OFFSET}
         week = next((k.week + offset[_system(k)] for sys_ in ("gps", "galileo", "beidou",
-                                                               "glonass") + L5_BAND
+                                                               "glonass") + FAST_CODES
                      for k in nt.channels if _system(k) == sys_ and k.week is not None), None)
         leap, _src = po.leap_seconds_from(nt.channels)
         self.summ = po.summary(self.solutions, ref, week, leap, chans) if self.solutions else None
@@ -2281,7 +2299,9 @@ class PosTab(QtWidgets.QWidget):
 
     def _isb_text(self) -> str:
         out = []
-        for key, name, off in (("isb_m", "GPS–Galileo", "GGTO"), ("isb_bds_m", "GPS–BeiDou", "BGTO")):
+        for key, name, off in (("isb_m", "GPS–Galileo", "GGTO"), ("isb_bds_m", "GPS–BeiDou", "BGTO"),
+                               ("isb_b2b_m", "E5b–B2b", "GGTO/BGTO"),
+                               ("isb_e5b_m", "B2b–E5b", "GGTO/BGTO")):
             v = [getattr(l, key) for l in self.solutions if getattr(l, key, None) is not None]
             if v:
                 out.append(f"{name} bias {np.mean(v):+.1f} m (estimated in {len(v)} of "
@@ -2824,16 +2844,21 @@ class LiveTab(QtWidgets.QWidget):
         wide = self.wide_on.isChecked()
         m.settings.setValue("live/wide", wide)
         glonass = self.SYSTEMS[self.systems.currentIndex()][1] == ("glonass",)
-        l5band = all(s in L5_BAND for s in self.SYSTEMS[self.systems.currentIndex()][1])
+        chosen = self.SYSTEMS[self.systems.currentIndex()][1]
+        e5b_ = chosen[0] in E5B_BAND
+        l5band = chosen[0] in FAST_CODES              # L5 or E5b band
         if glonass and (wide or self.sbas_on.isChecked()):
             QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "GLONASS runs alone on its own band "
                                           "(10 MS/s at 1601.71875 MHz): switch off wideband "
                                           "and EGNOS.")
             return
         if l5band and (wide or self.sbas_on.isChecked()):
-            QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "The L5 band (GPS L5, Galileo E5a, "
+            QtWidgets.QMessageBox.warning(self, "GNSS-Lab", ("The E5b band (Galileo E5b, "
+                                          "BeiDou B2b) has its own recording (10 MS/s at "
+                                          "1207.14 MHz)" if e5b_ else
+                                          "The L5 band (GPS L5, Galileo E5a, "
                                           "BeiDou B2a) has its own recording (10 MS/s at "
-                                          "1176.45 MHz): switch off wideband and EGNOS.")
+                                          "1176.45 MHz)") + ": switch off wideband and EGNOS.")
             return
         cache = live.default_cache_path() if self.cache.isChecked() else None
         e = None
@@ -2851,9 +2876,8 @@ class LiveTab(QtWidgets.QWidget):
                                                  "fc": glo.F_CENTER,
                                                  "bandwidth": glo.FILTER_HZ})
                 if l5band:
-                    from .l5 import F_L5
                     par = hackrf.RecordParams(**{**par.__dict__, "fs": live.L5_LIVE_FS,
-                                                 "fc": F_L5,
+                                                 "fc": live.CARRIER[chosen[0]],
                                                  "bandwidth": live.L5_LIVE_FILTER})
                 cap = None
                 if self.capture.isChecked():
@@ -2899,7 +2923,7 @@ class LiveTab(QtWidgets.QWidget):
                              systems=systems,
                              offset_prior=stored_offset() or None,
                              estimator=m.pos_tab.estimator_params(
-                                 _band_offset("glonass" if glonass else "l5" if l5band
+                                 _band_offset(chosen[0] if glonass or l5band
                                               else "gps", e["fc"])
                                  if kind and e and not wide else 0.0))
         lp.guard_params.stationary = self.fixed_on.isChecked()
@@ -3417,7 +3441,8 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setText(
             f"<h3>GNSS-Lab {__version__}</h3>"
             "<p>GNSS software receiver (GPS L1 C/A, Galileo E1, BeiDou B1C/B1I, EGNOS, "
-            "GLONASS L1OF and the L5 band: GPS L5, Galileo E5a, BeiDou B2a) for IQ "
+            "GLONASS L1OF, the L5 band: GPS L5, Galileo E5a, BeiDou B2a, and the E5b "
+            "band: Galileo E5b, BeiDou B2b) for IQ "
             "recordings of the HackRF One – a "
             "learning project: satellite search, tracking, navigation message, "
             "position, live operation, jamming/spoofing guard, OSNMA, space weather, "

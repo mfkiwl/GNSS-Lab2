@@ -62,17 +62,22 @@ def _band(band):
         sats = [("l5", 1, 1500.0, 42), ("e5a", 21, -2100.0, 40), ("e5a", 26, 900.0, 43),
                 ("b2a", 25, -700.0, 41)]
         fc = 1176.45e6
+    elif band == "e5b":
+        sats = [("e5b", 1, 1500.0, 44), ("e5b", 21, -2100.0, 43), ("b2b", 26, 900.0, 44),
+                ("b2b", 25, -700.0, 44)]
+        fc = 1207.14e6
     else:
         sats = [("glonass", 5, 2600.0, 40), ("glonass", 7, -800.0, 44),
                 ("glonass", 8, -3400.0, 44), ("glonass", 12, 400.0, 42)]
         fc = glonass.F_CENTER
     return sg.Scenario(fs=10e6, ppm=0.3, seed=4, fc=fc, sats=[
         sg.SatSignal(prn=p, system=s, doppler=d, cn0=c, seed=i,
-                     code_phase=(2300.3 if band == "l5" else 110.3) * (i + 1))
+                     code_phase=(110.3 if band == "glonass" else 2300.3) * (i + 1))
         for i, (s, p, d, c) in enumerate(sats)])
 
 
-@pytest.mark.parametrize("band, missing", [("l5", 90392), ("glonass", 58336)])
+@pytest.mark.parametrize("band, missing", [("l5", 90392), ("e5b", 90392),
+                                           ("glonass", 58336)])
 def test_gap_in_the_bands_of_their_own(tmp_path, band, missing):
     """The gaps of 17 December 2026: 9 ms on L5, 5.8 ms on GLONASS – more than
     one code period, so the whole ms come from the secondary codes or the meander."""
@@ -89,6 +94,7 @@ def test_gap_in_the_bands_of_their_own(tmp_path, band, missing):
 
 def test_band_from_the_centre_frequency():
     assert gaps.band_of(1176.45e6) == "l5"
+    assert gaps.band_of(1207.14e6) == "e5b"
     assert gaps.band_of(1601.71875e6) == "glonass"
     assert gaps.band_of(1575.42e6) == gaps.band_of(None) == "gps"
     with pytest.raises(ValueError):

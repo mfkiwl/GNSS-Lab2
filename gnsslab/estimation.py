@@ -56,6 +56,9 @@ def _lam(eph_or_sat) -> float:
         if eph_or_sat.get("system") == "glonass":              # FDMA: per channel
             from .glonass import carrier
             return C / carrier(eph_or_sat["prn"])
+        if eph_or_sat.get("system") in ("e5b", "b2b"):
+            from .e5b import F_E5B
+            return C / F_E5B
         if eph_or_sat.get("system") in ("l5", "e5a", "b2a"):
             from .l5 import F_L5
             return C / F_L5
@@ -393,6 +396,8 @@ class Estimator:
         self._isb_bds_n = 0
         self.isb_b1i: Optional[float] = None      # GPS–BeiDou B1I bias [m], likewise
         self._isb_b1i_n = 0
+        self.isb_b2b: Optional[float] = None      # Galileo E5b–BeiDou B2b bias [m], likewise
+        self._isb_b2b_n = 0
 
     def reset(self) -> None:
         self.initialized = False
@@ -485,11 +490,22 @@ class Estimator:
             self._isb_b1i_n = min(self._isb_b1i_n + 1, 100)
             self.isb_b1i = snapshot.isb_b1i_m if self.isb_b1i is None else \
                 self.isb_b1i + (snapshot.isb_b1i_m - self.isb_b1i) / self._isb_b1i_n
-        if (self.isb is not None or self.isb_bds is not None or self.isb_b1i is not None) \
-                and corr.isb != "fixed":
+        if snapshot is not None:
+            # E5b band: the clock reference (the system with more satellites) may change
+            # from epoch to epoch – kept as the bias of B2b against E5b in both cases
+            d = snapshot.isb_b2b_m
+            if d is None and snapshot.isb_e5b_m is not None:
+                d = -snapshot.isb_e5b_m
+            if d is not None:
+                self._isb_b2b_n = min(self._isb_b2b_n + 1, 100)
+                self.isb_b2b = d if self.isb_b2b is None else \
+                    self.isb_b2b + (d - self.isb_b2b) / self._isb_b2b_n
+        if (self.isb is not None or self.isb_bds is not None or self.isb_b1i is not None
+                or self.isb_b2b is not None) and corr.isb != "fixed":
             # the filter has no bias states: it uses the averaged estimates
             corr_f = po.replace(corr, isb="fixed", isb_m=self.isb or 0.0,
-                                isb_bds_m=self.isb_bds or 0.0, isb_b1i_m=self.isb_b1i or 0.0)
+                                isb_bds_m=self.isb_bds or 0.0, isb_b1i_m=self.isb_b1i or 0.0,
+                                isb_b2b_m=self.isb_b2b or 0.0)
         else:
             corr_f = corr
         if snapshot is not None and rates:

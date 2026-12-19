@@ -64,6 +64,11 @@ class Band:
         return lo >= rng[0] - 1e6 and hi <= rng[1] + 4e6
 
 
+# systems of the two bands with 10.23-Mchip/s codes (names as in AcqParams.system)
+L5_BAND = ("l5", "e5a", "b2a")            # 1176.45 MHz, stage 10
+E5B_BAND = ("e5b", "b2b")                 # 1207.14 MHz, stage 14
+FAST_CODES = L5_BAND + E5B_BAND
+
 G2_BASE, G2_STEP = 1246e6, 437.5e3       # GLONASS L2OF: 1246 MHz + k · 437.5 kHz
 
 BANDS: Dict[str, Band] = {b.name: b for b in (
@@ -86,10 +91,10 @@ BANDS: Dict[str, Band] = {b.name: b for b in (
         Signal("BeiDou B2a", 1176.45e6, 10.23e6, "done", "stage 10: B2a_data tracked, B-CNAV2"),
     ), "gnsslab pos FILE --system l5+e5a+b2a"),
     Band("e5b", "E5b / B2b / B2I", 1207.14e6, 20e6, 20e6, (
-        Signal("Galileo E5b", 1207.14e6, 10.23e6, "planned", "I/NAV"),
-        Signal("BeiDou B2b", 1207.14e6, 10.23e6, "planned", "B-CNAV3, PPP-B2b"),
+        Signal("Galileo E5b", 1207.14e6, 10.23e6, "done", "stage 14: E5b-I tracked, I/NAV"),
+        Signal("BeiDou B2b", 1207.14e6, 10.23e6, "done", "stage 14: B2b_I tracked, B-CNAV3"),
         Signal("BeiDou B2I", 1207.14e6, 2.046e6, "planned", "BeiDou-2, D1/D2"),
-    )),
+    ), "gnsslab pos FILE --system e5b+b2b"),
     Band("l2", "GPS L2C", 1227.6e6, 4e6, None, (
         Signal("GPS L2C", 1227.6e6, 1.023e6, "planned", "CM + CL time-multiplexed, CNAV"),
     )),

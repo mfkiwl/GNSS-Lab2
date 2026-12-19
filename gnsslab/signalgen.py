@@ -76,7 +76,11 @@ class SatSignal:
                                    # F/NAV symbols (nav_tow_s = GST) and CS20, E5a-Q with CS100;
                                    # "b2a" (BeiDou B2a, 1176.45 MHz, stage 10): B2a_data with
                                    # 5-ms B-CNAV2 symbols (nav_tow_s = GPS time) and 00010,
-                                   # B2a_pilot with its 100-chip Weil secondary code
+                                   # B2a_pilot with its 100-chip Weil secondary code;
+                                   # "e5b" (Galileo E5b, 1207.14 MHz, stage 14): E5b-I with
+                                   # I/NAV (nav_tow_s = GST) and CS4, E5b-Q with CS100;
+                                   # "b2b" (BeiDou B2b, 1207.14 MHz, stage 14): B2b_I with
+                                   # 1-ms B-CNAV3 symbols (nav_tow_s = GPS time)
 
 
 @dataclass
@@ -120,6 +124,9 @@ class Scenario:
 
 
 def carrier_of(system: str, prn: int = 0) -> float:
+    if system in ("e5b", "b2b"):
+        from .e5b import F_E5B
+        return F_E5B
     if system in ("l5", "e5a", "b2a"):
         from .l5 import F_L5
         return F_L5
@@ -133,7 +140,7 @@ def carrier_of(system: str, prn: int = 0) -> float:
 
 
 def chip_rate_of(system: str) -> float:
-    if system in ("l5", "e5a", "b2a"):
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b"):
         from .l5 import F_CHIP as F_L5_CHIP
         return F_L5_CHIP
     if system == "glonass":
@@ -248,6 +255,24 @@ class Generator:
                 self.bits.append(b)
                 self.frame_lead.append(lead)
                 continue
+            if s.system in ("e5b", "b2b"):                # I/NAV 4 ms, B-CNAV3 1 ms (stage 14)
+                rate = 250 if s.system == "e5b" else 1000
+                n_sym = int(np.ceil(duration * rate * 1.01)) + 3
+                if s.nav_bits is not None:
+                    b = np.asarray(s.nav_bits, dtype=np.float32)
+                elif s.nav_tow_s is not None:
+                    # lead: ms since the start of the page or frame at sample 0
+                    if s.system == "e5b":
+                        from .inav import encode_symbols_e5b as enc
+                    else:
+                        from .bcnav3 import encode_symbols as enc
+                    b, lead = enc(s.prn, s.nav_week, s.nav_tow_s, n_sym)
+                else:
+                    r = np.random.default_rng(None if sz.seed is None else sz.seed * 100 + s.prn)
+                    b = r.choice(np.array([-1.0, 1.0], dtype=np.float32), n_sym)
+                self.bits.append(b)
+                self.frame_lead.append(lead)
+                continue
             if s.system == "glonass":                     # 10-ms symbols (stage 9)
                 from . import gnav
                 n_sym = int(np.ceil(duration * 100 * 1.01)) + 3
@@ -339,9 +364,16 @@ class Generator:
                 from .b2a import code as b2a_code, secondary_pilot
                 self.codes.append((b2a_code(s.prn, "data"), b2a_code(s.prn, "pilot"),
                                    secondary_pilot(s.prn)))
+            elif s.system == "e5b":
+                from .e5b import code as e5b_code, secondary_q as e5b_secondary
+                self.codes.append((e5b_code(s.prn, "I"), e5b_code(s.prn, "Q"),
+                                   e5b_secondary(s.prn)))
+            elif s.system == "b2b":
+                from .b2b import code as b2b_code
+                self.codes.append(b2b_code(s.prn))
             else:
                 raise ValueError(f"unknown system {s.system!r} "
-                                 "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a)")
+                                 "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b)")
         # jammers: own random generator so that the base noise stays unchanged
         self.rng_jam = np.random.default_rng(None if sz.seed is None else sz.seed + 7919)
 
@@ -435,6 +467,19 @@ class Generator:
                 bd = code[0][ci] * b2.SEC_DATA_SIGN[ms % 5] * bits[np.floor_divide(ms, 5) % len(bits)]
                 bp = code[1][ci] * code[2][ms % 100]
                 env = (bd + 1j * bp) / np.sqrt(2)
+                cycles = np.mod(self._carrier_cycles(i, tau), 1.0)
+                part = a * env * np.exp(1j * (2 * np.pi * cycles + s.carrier_phase))
+                sig += part * _window(tau, s.start_s, s.end_s)
+                continue
+            if s.system in ("e5b", "b2b"):
+                from . import e5b as eb
+                ms = np.floor_divide(code_idx, eb.CODE_LEN) + self.frame_lead[i]
+                ci = code_idx % eb.CODE_LEN
+                if s.system == "e5b":
+                    ei = code[0][ci] * eb.CS4_SIGN[ms % 4] * bits[np.floor_divide(ms, 4) % len(bits)]
+                    env = (ei + 1j * code[1][ci] * code[2][ms % 100]) / np.sqrt(2)
+                else:
+                    env = code[ci] * bits[ms % len(bits)]
                 cycles = np.mod(self._carrier_cycles(i, tau), 1.0)
                 part = a * env * np.exp(1j * (2 * np.pi * cycles + s.carrier_phase))
                 sig += part * _window(tau, s.start_s, s.end_s)

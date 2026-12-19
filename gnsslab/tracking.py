@@ -143,6 +143,10 @@ class Track:
             return f"E{self.prn:02d} E5a"
         if self.system == "b2a":
             return f"C{self.prn:02d} B2a"
+        if self.system == "e5b":
+            return f"E{self.prn:02d} E5b"
+        if self.system == "b2b":
+            return f"C{self.prn:02d} B2b"
         return f"E{self.prn:02d}" if self.system == "galileo" else f"PRN {self.prn}"
 
     def __len__(self):
@@ -563,6 +567,12 @@ def track_channel(path: str, start: ChannelStart, par: TrackParams) -> Track:
     elif start.system == "b2a":
         from .b2atracking import B2aTracker
         v = B2aTracker(reader, start, par, capacity=n_max)
+    elif start.system == "e5b":
+        from .e5btracking import E5bTracker
+        v = E5bTracker(reader, start, par, capacity=n_max)
+    elif start.system == "b2b":
+        from .b2btracking import B2bTracker
+        v = B2bTracker(reader, start, par, capacity=n_max)
     elif start.system == "sbas":
         from .sbas import SbasTracker
         v = SbasTracker(reader, start, par, capacity=n_max)

@@ -33,6 +33,12 @@ Pages start at odd seconds of GST (checked against GPS time on a real
 recording: both agree to the few ms of different signal travel time).
 
 Field layout and scale factors follow the Galileo OS SIS ICD, section 4.3.
+
+**E5b** (stage 14) sends the same message on E5b-I: the same page parts, code and
+words, with other contents of the reserved bits (no OSNMA) and another word
+sequence (ICD issue 2.3, tables 38 and 40). There the even parts start at even
+seconds of GST, the symbols last four 1-ms code periods (CS4), and a user of
+E5b alone applies (f_E1/f_E5b)² · BGD(E1, E5b) (equation 18).
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 SYMBOLS_PER_PART = 250
+E5B_BGD_FACTOR = (1575.42 / 1207.14) ** 2      # BGD(E1, E5b) as seen by an E5b user
 SYNC = np.array([0, 1, 0, 1, 1, 0, 0, 0, 0, 0], dtype=np.uint8)
 ROWS, COLS = 8, 30                   # interleaver block
 G1, G2 = 0o171, 0o133                # convolutional code, constraint length 7
@@ -268,8 +275,13 @@ class InavChannel:
     ggto: Optional[dict] = None
     week: Optional[int] = None      # GST week (GPS week = GST week + 1024)
     note: str = ""
-    system: str = "galileo"
+    system: str = "galileo"         # "galileo" (E1-B) or "e5b" (E5b-I, stage 14)
     almanac: Dict[int, dict] = field(default_factory=dict)   # SVID → almanac (common form)
+
+    @property
+    def period_s(self) -> float:
+        """Length of a code period: the unit of the pages' `period`."""
+        return 0.001 if self.system == "e5b" else 0.004
 
     @property
     def crc_errors(self) -> int:
@@ -283,7 +295,7 @@ class InavChannel:
         return None
 
     def as_dict(self) -> dict:
-        return {"prn": self.prn, "system": "galileo", "symbols": self.symbols,
+        return {"prn": self.prn, "system": self.system, "symbols": self.symbols,
                 "pages": [p.as_dict() for p in self.pages], "crc_errors": self.crc_errors,
                 "inverted": self.inverted, "week": self.week, "time_mark": self.time_mark(),
                 "ephemeris": self.ephemeris, "iono": self.iono, "utc": self.utc,
@@ -301,6 +313,25 @@ def soft_symbols(track) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         return np.zeros(0), k, np.zeros(0)
     amp = float(np.median(np.abs(d["ip"][k]))) or 1.0
     return -d["id"][k].astype(np.float64) / amp, k, d["sample"][k]
+
+
+def soft_symbols_e5b(track) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The same for E5b-I: sums of the prompt I over the 4 code periods of a
+    symbol (CS4 already wiped off). The index counts symbols from the first
+    symbol start (code period bit_boundary + 4·index)."""
+    from .tracking import MODE_PLL
+    d = track.data
+    n = (len(d["ip"]) - (track.bit_boundary or 0)) // 4
+    if track.bit_boundary is None or n <= 0:
+        return np.zeros(0), np.zeros(0, dtype=np.int64), np.zeros(0)
+    cut = slice(track.bit_boundary, track.bit_boundary + 4 * n)
+    sym = np.asarray(d["ip"][cut], dtype=np.float64).reshape(n, 4).sum(axis=1)
+    ok = (np.asarray(d["mode"][cut]).reshape(n, 4) == MODE_PLL).all(axis=1) & np.isfinite(sym)
+    k = np.nonzero(ok)[0]
+    if k.size == 0:
+        return np.zeros(0), k, np.zeros(0)
+    amp = float(np.median(np.abs(sym[k]))) or 1.0
+    return sym[k] / amp, k, np.asarray(d["sample"])[track.bit_boundary + 4 * k]
 
 
 def find_sync(soft: np.ndarray, k: np.ndarray) -> Optional[Tuple[int, bool]]:
@@ -331,8 +362,9 @@ def find_sync(soft: np.ndarray, k: np.ndarray) -> Optional[Tuple[int, bool]]:
 
 def decode_channel(track, crc_only: bool = True) -> InavChannel:
     """Complete step 3 for one Galileo tracking result."""
-    soft, k, samples = soft_symbols(track)
-    ch = InavChannel(prn=track.prn, symbols=int(soft.size))
+    e5b = getattr(track, "system", "galileo") == "e5b"
+    soft, k, samples = soft_symbols_e5b(track) if e5b else soft_symbols(track)
+    ch = InavChannel(prn=track.prn, symbols=int(soft.size), system="e5b" if e5b else "galileo")
     if soft.size == 0:
         ch.note = "no symbols (no PLL mode)"
         return ch
@@ -366,8 +398,9 @@ def decode_channel(track, crc_only: bool = True) -> InavChannel:
             continue
         word = np.concatenate([even[2:114], odd[2:18]])
         wt, fields = decode_word(word)
-        osnma = int("".join(map(str, odd[18:58])), 2)
-        ch.pages.append(Page(a[0], a[1], wt, fields, crc_ok, (a[3] + b[3]) / 2, osnma,
+        osnma = 0 if e5b else int("".join(map(str, odd[18:58])), 2)     # E5b: reserved
+        ch.pages.append(Page(track.bit_boundary + 4 * a[0] if e5b else a[0], a[1], wt, fields,
+                             crc_ok, (a[3] + b[3]) / 2, osnma,
                              word=word.astype(np.uint8)))
     _assign_time(ch)
     _assemble(ch)
@@ -389,7 +422,7 @@ def _assign_time(ch: InavChannel) -> None:
     if ref is None:
         return
     for p in ch.pages:
-        p.tow_s = (ref[1] + (p.period - ref[0]) * 0.004) % 604800.0
+        p.tow_s = (ref[1] + (p.period - ref[0]) * ch.period_s) % 604800.0
 
 
 def _assemble(ch: InavChannel) -> None:
@@ -424,12 +457,17 @@ def _assemble(ch: InavChannel) -> None:
             e.update(words[("iod", t)][iod])
         w5 = words.get(5, {})
         e["tgd"] = w5.get("bgd_e1e5b", 0.0)          # single frequency E1: BGD(E1, E5b)
-        e["e1b_hs"] = int(w5.get("e1b_hs", 0))        # 0 ok, 1 out of service, 2 will be,
-        e["e1b_dvs"] = int(w5.get("e1b_dvs", 0))      # 3 test; DVS 1 = no guarantee
-        e["health"] = e["e1b_hs"] | e["e1b_dvs"]
+        sig = "e1b"
+        if ch.system == "e5b":                        # single frequency E5b (equation 18)
+            e["bgd_e1e5b"] = e["tgd"]
+            e["tgd"] *= E5B_BGD_FACTOR
+            sig = "e5b"
+        e[f"{sig}_hs"] = int(w5.get(f"{sig}_hs", 0))     # 0 ok, 1 out of service, 2 will be,
+        e[f"{sig}_dvs"] = int(w5.get(f"{sig}_dvs", 0))   # 3 test; DVS 1 = no guarantee
+        e["health"] = e[f"{sig}_hs"] | e[f"{sig}_dvs"]
         e["mu"] = MU_GALILEO
         e["week"] = None if ch.week is None else ch.week + GST_WEEK_OFFSET   # GPS-week count
-        e["system"] = "galileo"
+        e["system"] = ch.system
         ch.ephemeris = e
     have = sorted(t for t in (1, 2, 3, 4) if words.get(("iod", t)))
     if not ch.pages:
@@ -453,6 +491,7 @@ def decode(tracks: Sequence) -> List[InavChannel]:
 # ---------------------------------------------------------------------------
 # word sequence of one 30 s subframe (15 pages); 0 = time word
 SCHEDULE = (2, 4, 6, 10, 0, 0, 0, 0, 0, 0, 1, 3, 5, 0, 0)
+SCHEDULE_E5B = (1, 3, 5, 7, 10, 0, 0, 0, 0, 0, 2, 4, 6, 0, 0)
 
 
 def example_ephemeris(prn: int, toe: float, week_gst: int) -> dict:
@@ -511,3 +550,32 @@ def encode_symbols(eph: dict, tow_start: float, n_symbols: int, week_gst: int) -
         page += 1
     sym = np.concatenate(out)[skip:skip + n_symbols]
     return (1.0 - 2.0 * sym).astype(np.float32)
+
+
+def example_ephemeris_e5b(prn: int, toe: float, week_gst: int) -> dict:
+    """The example orbit as the decoder delivers it from E5b (quantised)."""
+    raw = example_ephemeris(prn, toe, week_gst)
+    ch = InavChannel(prn=prn, symbols=0, week=week_gst, system="e5b")
+    for j, wt in enumerate((1, 2, 3, 4, 5)):
+        _, f = decode_word(encode_word(wt, word_values(wt, raw, toe, week_gst)))
+        ch.pages.append(Page(2000 * j, 0.0, wt, f, True, 1.0))
+    _assemble(ch)
+    return dict(ch.ephemeris, prn=prn)
+
+
+def encode_symbols_e5b(prn: int, week: int, tow_start: float, n_symbols: int
+                       ) -> Tuple[np.ndarray, int]:
+    """±1 symbols of E5b-I (bit 0 → +1) from the page in progress at GST
+    tow_start, and the lead [ms]: time from that page's start to tow_start."""
+    from .navigation import toe_for
+    week_gst = week - GST_WEEK_OFFSET
+    page = int(math.floor(tow_start / 2 + 1e-9))
+    lead = int(round((tow_start - 2 * page) * 1000))
+    eph = example_ephemeris(prn, toe_for(tow_start), week_gst)
+    out: List[np.ndarray] = []
+    while len(out) * SYMBOLS_PER_PART < n_symbols + lead // 4 + 1:
+        wt = SCHEDULE_E5B[page % len(SCHEDULE_E5B)]
+        word = encode_word(wt, word_values(wt, eph, (2 * page) % 604800, week_gst))
+        out += [part_symbols(p) for p in page_parts(word)]
+        page += 1
+    return (1.0 - 2.0 * np.concatenate(out)).astype(np.float32), lead

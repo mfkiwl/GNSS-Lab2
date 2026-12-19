@@ -95,8 +95,8 @@ ORBITS = {
                ("BeiDou IGSO/GEO orbit", 42_162.2e3, 500e3, 0.0, 0.05)),
 }
 
-# signals of the L5 band: the orbits of their system
-ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou"}
+# signals of the L5 and E5b bands: the orbits of their system
+ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "e5b": "galileo", "b2b": "beidou"}
 
 
 def semi_major_axis(eph: dict) -> Optional[float]:
@@ -1016,7 +1016,8 @@ def second_band_positions(path: str):
     kinds = sorted({po.sat_label(i).split(" ")[1] if " " in po.sat_label(i)
                     else {"G": "GPS", "E": "E1", "C": "B1C", "S": "SBAS", "R": "GLONASS"}
                     .get(po.sat_label(i)[0], "?") for i in ids})
-    band = "L5 band" if ids and min(ids) > po.L5_ID else "L1 band"
+    band = "L1 band" if not ids or min(ids) <= po.L5_ID else \
+        "E5b band" if min(ids) > po.E5B_ID else "L5 band"
     epochs.sort(key=lambda e: e[0])
     return f"{band} ({', '.join(kinds)})", epochs
 

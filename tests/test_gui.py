@@ -500,6 +500,46 @@ def test_gui_live_l5_band(app, tmp_path):
     w.close()
 
 
+def test_gui_steps_e5b_band(app, tmp_path):
+    """Tabs 2–4 with an E5b band recording: search, tracking, messages of both systems."""
+    from PySide6 import QtCore
+    from gnsslab import gui
+    from gnsslab.gui import MainWindow
+    path = str(tmp_path / "e5b.bin")
+    fs = 10e6
+    sz = Scenario(fs=fs, fc=1207.14e6, ppm=0.5, seed=7, sats=[
+        SatSignal(prn=11, system="e5b", doppler=1200, code_phase=1000, cn0=48,
+                  nav_tow_s=345600.0, nav_week=2448),
+        SatSignal(prn=25, system="b2b", doppler=-900, code_phase=7000.5, cn0=48,
+                  nav_tow_s=345600.0, nav_week=2448)])
+    generate_file(path, sz, 6.5)
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    w.file.setText(path)
+    w.file_changed()
+    w.fs.setValue(10.0)
+    i = next(n for n, (_, s) in enumerate(gui.STEP_SYSTEMS) if s == ("e5b", "b2b"))
+    assert gui._band_offset("b2b", 1207.14e6) == 0.0
+    tracks = []
+    for system, prn in (("e5b", 11), ("b2b", 25)):
+        par = w.acq_tab.params({"fs": fs, "fc": 1207.14e6}, system)
+        from gnsslab import acquisition as acq, iq, tracking as tk
+        par.prns = [prn]
+        res = acq.acquire(iq.read_iq(path, "int8", 0, int(0.03 * fs), remove_dc=True), par)
+        tracks += tk.track_all(path, tk.starts_from_acq(res.as_dict()), tk.TrackParams(fs=fs),
+                               processes=1)
+    w.track_tab.tracks, w.track_tab.source = tracks, path
+    nt = w.nav_tab
+    nt.decode()
+    names = [nt.tab.item(r, 0).text() for r in range(nt.tab.rowCount())]
+    assert names == ["E11 E5b", "C25 B2b"], names
+    for r in range(2):
+        nt.tab.selectRow(r)
+        app.processEvents()
+    assert len(nt.channels[0].pages) >= 2 and len(nt.channels[1].frames) >= 4
+    w.live_tab.systems.setCurrentIndex(i)
+    w.close()
+
+
 def test_window_and_splitter_sizes_kept(app, tmp_path):
     """Window size and the positions of all splitters survive a restart."""
     from PySide6 import QtCore

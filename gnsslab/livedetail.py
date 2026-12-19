@@ -144,7 +144,7 @@ def _tail(lc) -> Track:
 def _messages(lc) -> list:
     """(sample, seconds, kind, label, ok, fields) of the stored messages; ok None:
     still being received (GPS subframes are read word by word)."""
-    if lc.galileo:
+    if lc.galileo or lc.system == "e5b":
         return [(p.sample, 2.0, p.word_type, f"W{p.word_type}", p.crc_ok, p.fields)
                 for p in lc.pages.values()]
     if lc.beidou:
@@ -164,8 +164,8 @@ def _messages(lc) -> list:
     if lc.system == "e5a":
         return [(m.sample, 10.0, m.page_type, f"page {m.page_type}", m.crc_ok, m.fields)
                 for m in lc.l5msgs.values()]
-    if lc.system == "b2a":
-        return [(m.sample, 3.0, m.fields["mt"], f"type {m.fields['mt']}", True, m.fields)
+    if lc.system in ("b2a", "b2b"):
+        return [(m.sample, 3.0 if lc.system == "b2a" else 1.0, m.fields["mt"], f"type {m.fields['mt']}", True, m.fields)
                 for m in lc.l5msgs.values()]
     return [(s.sample, 6.0, s.id, f"SF {s.id}",
              s.ok if s.complete or not all(s.parity) else None, s.fields)
