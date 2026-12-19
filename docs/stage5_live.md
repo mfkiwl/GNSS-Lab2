@@ -52,7 +52,8 @@ seconds. It therefore runs in its own process, so the tracking does not stall.
   `staged_search`).
 * **L5 and E5b band in real time:** the 20-ms search of every system first, the
   200-ms searches after them; until the first position on the fast cores
-  ([stage 14](stage14_e5b.md)).
+  ([stage 14](stage14_e5b.md)). A satellite found by a long search is looked for
+  again in the current signal with 40 ms, then with 200 ms.
 * **Afterwards:** every 30 s with 200 ms for all PRNs not tracked; as long as
   fewer than 4 channels run, already after 5 s.
 * **Start values:** when a result arrives, its section is already seconds

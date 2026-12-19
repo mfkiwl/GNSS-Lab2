@@ -160,6 +160,28 @@ after 11 s. None was as weak as the 34 dB-Hz of the recording, so the gain for
 such satellites is not shown live. The geometry was poor (PDOP 15); the height
 moved by 13 m during the run.
 
+### Satellites found, but not confirmed
+
+A long search is over a minute old when it ends, so each satellite it found is
+looked for again in the current signal. That took 40 ms of signal, the search
+200 ms: weak satellites were found and dropped every time. Measured on the
+recording (11 places, ±250 Hz around the known Doppler):
+
+| Satellite | C/N0 in the search [dB-Hz] | confirmed with 40 ms | with 200 ms |
+|---|---|---|---|
+| E31 | 34 | 5 of 11 | 11 of 11 |
+| C29 | 31 | 2 of 11 | 11 of 11 |
+| E25 | 31 | 0 of 11 | 8 of 11 |
+| C39, C40, C30 | 30 | 0 of 33 | 30 of 33 |
+
+L5 and E5b band now: if 40 ms show nothing, 200 ms follow with a threshold of 8
+instead of 10. Without a signal the significance stayed below 7 in 1848 tries.
+On the L5
+recording of 17 December 2026 it stayed below 6 in 873 tries, and the two weak
+satellites C24 and G14 went from 1 of 9 to 9 of 9. It takes 0.15 s per weak satellite. In the replay C39, C40, C30 and E25 are now
+all taken. The tracking does not hold all of them: C40 was lost after 5 s, C39
+after 15 s, C30 after 74 s. Not tried live yet.
+
 ## First live run (19 December 2026)
 
 10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
@@ -209,6 +231,5 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- Satellites found by the long search but "not confirmed" every time (C36, E31).
 - Pilot tracking of E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

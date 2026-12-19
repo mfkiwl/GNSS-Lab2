@@ -574,6 +574,36 @@ def test_gap_with_few_weak_l5_satellites():
     assert not run([2100.0] * 4, now=34.0)                        # no dip: not even searched
 
 
+def test_fast_band_confirms_weak_satellites_with_a_longer_search():
+    """A weak satellite (33 dB-Hz) of the 200-ms search is not seen in 40 ms; the longer
+    look finds it. Without a signal both find nothing."""
+    from types import SimpleNamespace
+    from gnsslab import b2b, live
+    fs, n = 10e6, 2_500_000
+    rng = np.random.default_rng(3)
+    t = np.arange(n) / fs
+    doppler, shift = 30.0, 4321              # near zero: the code below has no Doppler
+    rep = b2b.replicas(30, fs, 10000)[0]
+    code = np.roll(np.tile(np.real(rep) / np.sqrt(np.mean(np.abs(rep) ** 2)), 250), shift)
+    bits = np.repeat(rng.choice([-1.0, 1.0], 251), 10000)[10000 - shift:][:n]
+    noise = (rng.normal(size=n) + 1j * rng.normal(size=n)) / np.sqrt(2)      # power 1 in fs
+    sig = np.sqrt(10 ** 3.3 / fs) * code * bits * np.exp(2j * np.pi * doppler * t)
+    said = []
+    for x, there in ((noise + sig, True), (noise, False)):
+        x = x.astype(np.complex64)
+        rx = live.LiveReceiver.__new__(live.LiveReceiver)
+        rx.fs, rx.report = fs, said.append
+        rx._ring = lambda system, x=x: SimpleNamespace(latest=lambda m: (x[-m:], n - m))
+        f = {"prn": 30, "system": "b2b", "doppler": 20.0, "cn0": 31.0, "code_start": 0.0}
+        assert rx._refresh(f, quiet=True) is None
+        g = rx._confirm(f)
+        assert (g is not None) == there
+        if there:
+            off = (g["code_start"] - shift + 5000) % 10000 - 5000
+            assert abs(off) < 2 and g["doppler"] == 20.0 and not said
+    assert len(said) == 1 and "not confirmed" in said[0]
+
+
 def test_fast_band_searches_short_first_and_on_fast_cores():
     """L5 and E5b band in real time: one short search per system, then the long one
     first for the system with the fewest satellites; until the first position on

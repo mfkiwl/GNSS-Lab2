@@ -547,6 +547,8 @@ class HackRFSource(Source):
 
 
 SEARCH_FFT_WORKERS = 2
+# L5/E5b band: second, longer look for a satellite of the long search (_confirm)
+CONFIRM_MS, CONFIRM_Z = 200, 8.0
 # compute load (share of one core) above which no further channels are taken:
 # the tracking runs in one Python thread; live test with 13 channels in the
 # wideband mode: 93 %, then the receiver fell behind and lost every channel
@@ -1893,7 +1895,7 @@ class LiveReceiver:
                 # the search took long: Doppler error × search time shifts the code by
                 # tenths of a chip – enough for the BOC DLL to lock onto a side peak.
                 # A short search of this one satellite in the current signal renews it.
-                f = self._refresh(f)
+                f = self._confirm(f)
                 if f is None:
                     continue
             self._start_channel(f, target)
@@ -1902,31 +1904,55 @@ class LiveReceiver:
         self.report(f"search done ({res['compute_time']:.1f} s): "
                     + (("new " + ", ".join(new)) if new else "no new satellites"))
 
+    def _confirm(self, f: dict) -> Optional[dict]:
+        """A search result that is seconds old, found again in the current signal.
+
+        L5 and E5b band: 40 ms first, then CONFIRM_MS. What the 200-ms search finds
+        at 30–34 dB-Hz is hardly ever seen in 40 ms (recording of 19 Dec 2026:
+        C30, C39 and C40 in 0 of 11 tries, in 200 ms in 30 of 33). Only a few
+        Doppler steps of one satellite are tried, so CONFIRM_Z is enough: without
+        a signal the significance stayed below 7 in 1848 tries."""
+        if f.get("system", "gps") not in FAST_CODES:
+            return self._refresh(f)
+        g = self._refresh(f, quiet=True)
+        if g is None:
+            # the Doppler of the long search is better than that of the coarse grid
+            g = self._refresh(f, ms=CONFIRM_MS, fine=False, z=CONFIRM_Z)
+            if g is not None:
+                g["doppler"] = f["doppler"]
+        return g
+
     def _refresh(self, f: dict, quiet: bool = False, span: float = 250.0,
-                 ms: Optional[int] = None) -> Optional[dict]:
+                 ms: Optional[int] = None, fine: Optional[bool] = None,
+                 z: Optional[float] = None) -> Optional[dict]:
         """Re-acquire one satellite in the latest signal around its known Doppler
         (±span Hz): GPS, B1I, GLONASS and the L5 band over ms (default 40 ms), Galileo
         and BeiDou B1C over 200 ms. A narrow span (Doppler known to a few Hz) gets
-        finer steps; in the L5 band its Doppler is then only that of the grid."""
+        finer steps; in the L5 band its Doppler is then only that of the grid.
+        fine=False: the wide span without the fine Doppler of the L5 band (most of
+        the compute time); z: another detection threshold."""
         from .acquisition import AcqParams, acquire
         system = f.get("system", "gps")
         ms = (ms or 40) if system in ("gps", "b1i", "glonass") + FAST_CODES else 200
         iq, start = self._ring(system).latest(ms * samples_per_ms(self.fs))
         kw = dict(ms=ms, prns=[f["prn"]], doppler_center=f["doppler"], doppler_max=span)
-        fine = span <= 100.0
+        narrow = span <= 100.0
+        if z is not None:
+            kw["z_threshold"] = z
         if system == "galileo":
-            par = gal.acq_params(self.fs, doppler_step=25.0 if fine else 62.5, **kw)
+            par = gal.acq_params(self.fs, doppler_step=25.0 if narrow else 62.5, **kw)
         elif system == "beidou":
             par = bds.acq_params(self.fs, doppler_step=25.0, **kw)
         elif system == "b1i":
-            par = b1i_mod.acq_params(self.fs, doppler_step=25.0 if fine else 125.0, **kw)
+            par = b1i_mod.acq_params(self.fs, doppler_step=25.0 if narrow else 125.0, **kw)
         elif system == "glonass":
-            par = glo.acq_params(self.fs, doppler_step=25.0 if fine else 125.0, **kw)
+            par = glo.acq_params(self.fs, doppler_step=25.0 if narrow else 125.0, **kw)
         elif system in FAST_CODES:
             par = FAST_MODULES[system].acq_params(
-                self.fs, doppler_step=25.0 if fine else 125.0, fine_doppler=not fine, **kw)
+                self.fs, doppler_step=25.0 if narrow else 125.0,
+                fine_doppler=not narrow if fine is None else fine, **kw)
         else:
-            par = AcqParams(fs=self.fs, doppler_step=25.0 if fine else 125.0, **kw)
+            par = AcqParams(fs=self.fs, doppler_step=25.0 if narrow else 125.0, **kw)
         try:
             k = acquire(iq, par, start_sample=start).channels[0]
         except (ValueError, IndexError):
