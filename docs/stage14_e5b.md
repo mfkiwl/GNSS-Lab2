@@ -199,6 +199,27 @@ Live with the HackRF (19 December 2026, 21:43, 10 min, no stored ephemerides):
   wandered by 5 to 10 m. With 6 to 7 satellites for 5 unknowns nothing averages
   this out.
 
+**Would another weighting help?** No. The filter scales the noise with
+10^(ΔC/N0 / 20) ("now"). Steeper (/10: weak satellites count less) and flatter
+laws were compared, on sets of 5 to 7 satellites from two recordings against the
+solution with all satellites, and on the live run above (its measurements
+rebuilt from the saved residuals, solved epoch by epoch without the filter,
+against the mean of the first live run):
+
+| Weighting | E5b recording, 88 sets: median error | L1 recording (17 December), 26 sets | Live run above: mean offset |
+|---|---|---|---|
+| steeper (/10) | 3.1 m | 19.1 m | 51 m |
+| **now (/20)** | 3.4 m | 16.3 m | 21 m |
+| flatter (/40) | 3.8 m | 18.3 m | – |
+| all equal | 4.2 m | 21.1 m | 11 m |
+
+No law is better everywhere, so the filter stays as it is. The errors at this
+window hardly follow the signal strength: strong satellites are off by metres as
+well, and counting the weak ones less leaves a worse geometry. Fixing the
+E5b–B2b bias to zero did not help either (E5b recording: 3.9 m instead of 3.5 m).
+The references are not surveyed, and the L5 recording could not be used (only three
+satellites with an ephemeris).
+
 ## First live run (19 December 2026)
 
 10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
@@ -248,7 +269,5 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- Weak satellites in the filter: their code error (5 to 10 m, slow) is larger than
-  the filter assumes.
 - Pilot tracking of E5b-Q (the signal without data: steadier tracking when weak).
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
