@@ -281,6 +281,25 @@ than the noise. Both now come from the pilot. In the recording the middle 90 % o
 values of E10, E12 and E16 lie within 1.3–1.7 dB instead of 6–8 dB. The run was made
 before this correction.
 
+Second run the same day (10 min, with the correction), at a time chosen from the almanacs
+because several Galileo satellites were low (elevation from the first position on):
+
+| Satellite | Elevation | C/N0 [dB-Hz], median (range) | Held |
+|---|---|---|---|
+| E29 | 13° → 10° | 34 (31–36) | from 2 s to the end |
+| E13 | 9° → 12° | 34.5 (32–36) | from 32 s to the end |
+| E21 | 33° → 36° | 35 (32–36) | lost 6 s after the first start, then from 77 s to the end |
+| E14 | 15° → 17° | 32 (29–34) | from 77 s to the end |
+
+All four gave their ephemerides and were used in the position together with C28 and C37.
+The C/N0 was steady, without jumps and zeros. First position after 65 s, compute load
+59–60 % of a core with six channels, nothing dropped, residuals 0.5 m (RMS). The height
+wandered slowly between about 91 and 108 m, the mean position lies 12 m from that of the
+first run: the known size of the differences between runs at the window. E19 and E28
+(15–22° in the west and north-west) were not found. Without a recording of the same
+signal the run cannot say what the data component alone would have done, nor why E21 was
+lost at first.
+
 ## First live run (19 December 2026)
 
 10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
@@ -330,6 +349,5 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- Show the gain of the pilot live with a weak E5b satellite; the pilots of GPS L5, E5a and B2a could be
-  followed the same way.
+- The pilots of GPS L5, E5a and B2a could be followed like E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
