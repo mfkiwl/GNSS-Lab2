@@ -115,9 +115,8 @@ recordings work too.
   2026, checked with the recording and live for 10 minutes).
 * **GPS L2C (stage 15):** recording and 10-min live run with real signals done
   (20 December 2026). Open: a position with good geometry; a real data gap live;
-  the note "geometry too weak" should name a satellite below the elevation mask;
-  the guard check "Doppler/orbit" raised a false spoofing alarm, most likely from a
-  satellite below 25 dB-Hz, and kept it because no further position followed.
+  the fixes for the false "Doppler/orbit" alarm and for the note about a satellite
+  below the elevation mask have not run live yet.
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
   (19 December 2026). First position now after 27 s (L5 band: 58 s).
   Weak B2b satellites (34 dB-Hz) now give nearly every

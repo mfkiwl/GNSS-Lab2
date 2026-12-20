@@ -153,6 +153,9 @@ class GuardParams:
     reference_km: Sequence[float] = (10.0, 50.0)
     clock_jump_m: Sequence[float] = (1000.0, 10000.0)
     doppler_hz: Sequence[float] = (30.0, 80.0)
+    # the Doppler check needs positions: without them a finding is lowered after
+    # this many seconds, else it would stay until the next position
+    doppler_hold_s: float = 60.0
     time_s: Sequence[float] = (5.0, 30.0)
     orbit_m: Sequence[float] = (200.0, 5000.0)
     # short data gaps (samples missing in the stream, e.g. HackRF USB losses that
@@ -632,6 +635,7 @@ class Guard:
     def channels(self, t: float, cn0: Dict[int, float]) -> None:
         """Once per second: current C/N0 [dB-Hz] per tracked satellite."""
         self._gap_expired(t)
+        self._decay_doppler(t)
         for prn, c in cn0.items():
             if c is not None and math.isfinite(c):
                 self._cn0.setdefault(prn, deque(maxlen=180)).append((t, float(c)))
@@ -823,6 +827,13 @@ class Guard:
             d = (sol.t_gps - gps_expected + 302400.0) % 604800.0 - 302400.0
             st = _level(abs(d), self.par.time_s)
             self._set(t, "time", st, f"GPS time {d:+.1f} s compared to the computer clock")
+
+    def _decay_doppler(self, t: float) -> None:
+        """Lower a Doppler finding that was not confirmed for doppler_hold_s."""
+        p = self.p["doppler"]
+        if p.level and t - p._last_high >= self.par.doppler_hold_s:
+            self._set(t, "doppler", 0, f"not confirmed for {self.par.doppler_hold_s:.0f} s "
+                                       f"(last: {p.text})")
 
     def _decay_ephemeris(self, t: float) -> None:
         """Lower an ephemeris finding after ephemeris_hold_s without a new one."""

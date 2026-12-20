@@ -407,6 +407,24 @@ def test_weak_geometry_epochs_are_dropped(live_file):
     assert sum("geometry too weak" in m for m in msgs) == 1, msgs
 
 
+def test_satellite_below_the_mask_is_named(live_file):
+    """L2C live run 20 December 2026: the fourth satellite was below the elevation
+    mask, the log only said "geometry too weak (PDOP inf)"."""
+    path, sz, rx = live_file
+    r = live.LiveReceiver(live.FileSource(path, sz.fs, speed=0),
+                          live.LiveParams(fs=sz.fs, wait_for_search=True))
+    r.run()
+    el = sorted((e for _, e in r.solutions[-1].az_el.values()), reverse=True)
+    msgs = []
+    r = live.LiveReceiver(live.FileSource(path, sz.fs, speed=0),
+                          live.LiveParams(fs=sz.fs, wait_for_search=True,
+                                          mask_deg=(el[2] + el[3]) / 2), message=msgs.append)
+    r.run()
+    text = [m for m in msgs if "position dropped" in m]
+    assert text and "only 3 of 4 satellites usable" in text[0] and "below mask" in text[0], msgs
+    assert not any("geometry too weak" in m for m in msgs)
+
+
 def test_wide_backlog_counts_samples_on_their_way(tmp_path):
     """Band samples already sent by the split process but not yet collected are
     waiting, not lost (2nd 60-min run: queued signal looked like 0.2–0.3 s lost)."""

@@ -906,7 +906,18 @@ def positions(channels: Sequence[Channel], fs: float, interval: float = 1.0,
     return out
 
 
-def doppler_check(channels: Sequence[Channel], solution: Solution) -> Optional[dict]:
+def _carrier_wander(k: Channel, i: int) -> float:
+    """How much the carrier frequency of a channel wanders [Hz]: spread of the
+    medians of five blocks in the second around index i (0 if too short)."""
+    n = max(int(0.2 / k.period_s), 1)
+    end = min(i + n // 2, len(k.f_carrier))
+    if end < 5 * n:
+        return 0.0
+    return float(np.ptp(np.median(np.reshape(k.f_carrier[end - 5 * n:end], (5, n)), axis=1)))
+
+
+def doppler_check(channels: Sequence[Channel], solution: Solution,
+                  max_wander_hz: float = 20.0) -> Optional[dict]:
     """Independent check via the carrier: orbit Doppler versus measured Doppler.
 
     With a known position, every satellite's Doppler follows from its orbit.
@@ -918,16 +929,24 @@ def doppler_check(channels: Sequence[Channel], solution: Solution) -> Optional[d
     If the solution carries a receiver velocity (stage 6C), the receiver's own
     motion is included; the spread then shows how well the Dopplers agree with
     one common velocity (meaningful with ≥ 5 satellites).
+
+    A satellite whose carrier wanders by more than max_wander_hz within a second
+    is left out ("unsteady"): its loop has slipped, the frequency is no
+    measurement. Real recording (L2C, 20 December 2026): satellites in lock
+    wander by 2 Hz at most, down to 23 dB-Hz; one that slips, by 50 Hz and more.
     """
     from .constants import F_L1
     rx = solution.ecef
     v_rx = solution.velocity if solution.velocity is not None else np.zeros(3)
-    values = {}
+    values, unsteady = {}, []
     for k in channels:
         if k.f_carrier is None:
             continue
         i = int(np.searchsorted(k.sample, solution.sample))
         if not 100 <= i < len(k.sample) - 100:
+            continue
+        if _carrier_wander(k, i) > max_wander_hz:
+            unsteady.append(k.prn)
             continue
         t = solution.t_gps
         dt = 0.5
@@ -943,7 +962,7 @@ def doppler_check(channels: Sequence[Channel], solution: Solution) -> Optional[d
         return None
     diff = np.array([w["difference_hz"] for w in values.values()])
     return {"satellites": values, "crystal_ppm": float(-np.median(diff) / F_L1 * 1e6),
-            "spread_hz": float(diff.std())}
+            "spread_hz": float(diff.std()), "unsteady": unsteady}
 
 
 # ---------------------------------------------------------------------------

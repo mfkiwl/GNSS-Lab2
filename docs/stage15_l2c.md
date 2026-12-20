@@ -106,14 +106,21 @@ were held to the end, G30 (mostly 17 to 29 dB-Hz) for 428 s. All four ephemeride
 66 s. 128 positions, almost all between 312 and 443 s:
 
 - G01 was below the elevation mask of 5° until 312 s, which left three usable
-  satellites. The live log only says "geometry too weak (PDOP inf)".
+  satellites. The log only said "geometry too weak (PDOP inf)"; now it names the
+  satellite and its elevation.
 - After 443 s G30 was lost and three satellites were left again.
 - Position error against the L5 band: 23 m horizontally (median, at most 37 m),
   about 13 m too low. PDOP 7, three of the four satellites below 11°, one of them very weak.
 
 **False spoofing alarm.** At 435 s the guard check "Doppler/orbit" reported a spread of
-98 Hz. Most likely the cause is the noisy carrier of the weak G30. Without further positions
-the check was not repeated, so the alarm stayed until the end.
+98 Hz. Most likely the cause was the weak G30: in the recording its carrier slips and
+the frequency jumps by up to 97 Hz, while the other three stay within 1.4 Hz. Without
+further positions the check was not repeated, so the alarm stayed until the end.
+
+Changed since: a satellite whose carrier wanders by more than 20 Hz within a second
+is left out of this check (in the recording: the three satellites in lock 2 Hz at most,
+G30 typically 50 Hz), and a finding that is not confirmed for 60 s is lowered. Tested
+with synthetic data and with the carriers of the recording, not yet live.
 
 ## Limits
 

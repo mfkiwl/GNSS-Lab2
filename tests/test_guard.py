@@ -227,6 +227,48 @@ def test_ephemeris_finding_decays():
     assert g.p["ephemeris"].max_level == 2                # stays in the run summary
 
 
+def test_doppler_finding_ends_without_positions():
+    """L2C live run 20 December 2026: the position was lost right after a Doppler
+    finding, the check never ran again and the alarm stayed until the end."""
+    g = gd.Guard(2e6)
+    g._set(435.0, "doppler", 2, "spread 98 Hz")
+    for t in range(436, 495):
+        g.channels(float(t), {1: 30.0})
+    assert g.p["doppler"].level == 2                      # 59 s: still held
+    g.channels(495.0, {1: 30.0})
+    assert g.p["doppler"].level == 0
+    assert g.p["doppler"].text.startswith("not confirmed for 60 s")
+    assert g.p["doppler"].max_level == 2                  # stays in the run summary
+
+
+def test_doppler_check_skips_a_slipping_satellite():
+    """The carrier of a weak satellite that slips is no sign of spoofing; a steady
+    carrier at the wrong frequency is."""
+    f = po.maidenhead_square("JN58")
+    here = po.lla_to_ecef(f["lat"], f["lon"], 80.0)
+    n, fs = 3000, 4e6
+    sample = np.arange(n) * fs / 1000
+    sol = _S(here, 1000.0, T_START)
+    sol.sample, sol.velocity = sample[2500], None
+    rng = np.random.default_rng(1)
+
+    def chan(prn, error):
+        eph = nv.example_ephemeris(prn, nv.toe_for(T_START), WEEK)
+        r1, r2 = (np.linalg.norm(po.satellite_position(eph, sol.t_gps + d) - here)
+                  for d in (-0.5, 0.5))
+        orbit = -(r2 - r1) / 299792458.0 * 1575.42e6
+        return po.Channel(prn, eph, sample, np.ones(n, bool), 0, 0.0,
+                          f_carrier=orbit - 500.0 + rng.normal(0, 3, n) + error)
+
+    good = [chan(p, 0.0) for p in (3, 7, 11)]
+    slips = np.repeat(rng.normal(0, 60, n // 200), 200)
+    slips[2400:2600] = 150.0
+    z = po.doppler_check(good + [chan(20, slips)], sol)
+    assert z["unsteady"] == [20] and len(z["satellites"]) == 3 and z["spread_hz"] < 1
+    z = po.doppler_check(good + [chan(20, 200.0)], sol)
+    assert z["unsteady"] == [] and z["spread_hz"] > 80
+
+
 def test_osnma_check():
     """Wrong tags make the guard suspicious, many of them or a wrong key: alarm."""
     g = gd.Guard(2e6)

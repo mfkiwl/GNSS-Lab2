@@ -2892,11 +2892,18 @@ class LiveReceiver:
         pdop = max(float((getattr(x, "dop", None) or {}).get("pdop", 0.0) or 0.0)
                    for x in (sol, snapshot) if x is not None)
         if not pdop <= self.par.max_pdop:                  # also inf / nan
-            self.note = f"geometry too weak (PDOP {pdop:.0f}) – epoch dropped"
+            if len(sol.sats) < 4:
+                # not the geometry: satellites are missing, say which and why
+                why = ", ".join(f"{sat_text(i)} {w}" for i, w in sorted(sol.rejected.items()))
+                reason = f"only {len(sol.sats)} of 4 satellites usable" + (f" ({why})" if why else "")
+                self.note = f"{reason} – epoch dropped"
+            else:
+                reason = (f"geometry too weak (PDOP {pdop:.0f}, limit {self.par.max_pdop:.0f}) – "
+                          f"{len(chans)} satellites")
+                self.note = f"geometry too weak (PDOP {pdop:.0f}) – epoch dropped"
             if not self._weak_noted:
                 self._weak_noted = True
-                self.report(f"position dropped: geometry too weak (PDOP {pdop:.0f}, limit "
-                            f"{self.par.max_pdop:.0f}) – {len(chans)} satellites")
+                self.report(f"position dropped: {reason}")
             return
         self._weak_noted = False
         if self.sbas is not None:
