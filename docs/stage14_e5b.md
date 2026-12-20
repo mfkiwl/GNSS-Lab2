@@ -349,5 +349,4 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- The pilots of GPS L5, E5a and B2a could be followed like E5b-Q.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

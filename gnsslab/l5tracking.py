@@ -1,4 +1,4 @@
-"""Stage 10: tracking of GPS L5 (I5, the data component).
+"""Stage 10: tracking of GPS L5 (data I5, pilot Q5).
 
 The L5 channel is the GPS channel (tracking.ChannelTracker) with the
 10230-chip I5 code at 10.23 Mchip/s, the L5 carrier for the code Doppler
@@ -7,7 +7,9 @@ for BeiDou B1I, the sign changes counted in the FLL phase follow the NH
 pattern (changes where two neighbouring NH chips differ, plus symbol changes
 at the symbol start); its position is the symbol start. From then on every
 prompt is multiplied by its NH chip, the PLL integrates coherently over up
-to 10 ms and the "bits" of the track are the 10-ms CNAV symbols.
+to 10 ms and the "bits" of the track are the 10-ms CNAV symbols. Once the
+NH20 code of the pilot Q5 is found (looked for from the first moment), the
+loops follow the pilot over 20 ms (TrackParams.pilot).
 """
 
 from __future__ import annotations
@@ -58,6 +60,9 @@ class L5Tracker(ChannelTracker):
 
     def _code(self, prn: int) -> np.ndarray:
         return l5.code(prn, "I")
+
+    def _pilot(self, prn: int) -> Optional[tuple]:
+        return l5.code(prn, "Q"), l5.NH20_SIGN
 
     def _boundary(self, hist: np.ndarray) -> Optional[int]:
         return nh_boundary(hist, l5.NH10)

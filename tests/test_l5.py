@@ -85,3 +85,38 @@ def test_search_tracking_and_messages(tmp_path):
         # time mark at the signal's transmit time: 1.5 s + travel time after the start
         t_s = tm["sample"] / fs
         assert 1.55 < t_s < 1.6
+
+
+@pytest.mark.parametrize("system", ["l5", "e5a", "b2a"])
+def test_weak_satellite_is_followed_on_the_pilot(system):
+    """28 dB-Hz per component: the pilot is found in the first moments and gives the
+    symbol start, the frequency and a steady lock."""
+    from importlib import import_module
+    from types import SimpleNamespace
+    from gnsslab import acquisition as acq, signalgen as sg, tracking as tk
+    fs, dur = 8e6, 5.0
+    f = po.maidenhead_square("JN58")
+    weak, strong = (po.scenario_from_orbits(
+        f["lat"], f["lon"], 75.0, 345600.0, dur, fs=fs, max_sats=1, seed=4, ppm=0.5,
+        cn0=(c, c), **{system: True})[0] for c in (31, 46))      # both components together
+    s, n = weak.sats[0], int(dur * fs)
+    mod = import_module(f"gnsslab.{system}")
+    res = acq.acquire(sg.Generator(strong, n).block(0, int(0.02 * fs)).astype(np.complex64),
+                      mod.acq_params(fs=fs, ms=10, prns=[s.prn]))     # start values only
+    start = tk.starts_from_acq(res.as_dict())[0]
+    cls = getattr(import_module(f"gnsslab.{system}tracking"), f"{system.capitalize()}Tracker")
+    out = []
+    for sz in (weak, strong):
+        gen = sg.Generator(sz, n)
+        x = np.concatenate([gen.block(i, min(1 << 20, n - i))
+                            for i in range(0, n, 1 << 20)]).astype(np.complex64)
+        v = cls(SimpleNamespace(get=lambda pos, m: x[pos:pos + m]), start, tk.TrackParams(fs=fs))
+        v.advance(n)
+        v.finish()
+        out.append(v)
+    v, ref = out
+    d = v.track().data
+    assert v.status == "tracking" and v.pilot_from < 1.5
+    assert v.bit_boundary == ref.bit_boundary
+    assert np.nanmedian(d["lock"][-2000:]) > 0.8
+    assert abs(np.nanmedian(d["f_carrier"][-2000:]) - weak.measured_doppler(s)) < 25

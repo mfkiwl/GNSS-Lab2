@@ -1,9 +1,10 @@
-"""Stage 10: tracking of BeiDou B2a (B2a_data).
+"""Stage 10: tracking of BeiDou B2a (data B2a_data, pilot B2a_pilot).
 
 The channel of GPS L5 (l5tracking) with the B2a data code, the 5-chip
 secondary code 00010 on every 5-ms B-CNAV2 symbol (its change pattern in the
 FLL phase gives the symbol start) and coherent integration over at most one
-symbol (1 or 5 ms).
+symbol (1 or 5 ms). Once the 100-chip secondary code of the pilot is found
+(looked for from the first moment), the loops follow the pilot over 20 ms.
 """
 
 from __future__ import annotations
@@ -33,6 +34,9 @@ class B2aTracker(ChannelTracker):
 
     def _code(self, prn: int) -> np.ndarray:
         return b2a.code(prn, "data")
+
+    def _pilot(self, prn: int) -> Optional[tuple]:
+        return b2a.code(prn, "pilot"), b2a.secondary_pilot(prn)
 
     def _boundary(self, hist: np.ndarray) -> Optional[int]:
         return nh_boundary(hist, b2a.SEC_DATA)

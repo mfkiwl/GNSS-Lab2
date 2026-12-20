@@ -18,10 +18,9 @@ each satellite starts in its own state: all ones advanced by the number of
 chips of table 3-Ia/3-Ib. The table also gives the first 13 XB chips – the
 tests compare both.
 
-GNSS-Lab tracks I5 (the data component) like BeiDou B1I: the NH10 code is
-found from the sign changes and wiped off, symbols of 10 ms follow. Q5 is
-generated in synthetic signals and adds to nothing in the receiver (3 dB
-of the signal power unused – a pilot tracker would be the next step).
+GNSS-Lab follows the pilot Q5 (l5tracking); as long as it is not found, I5 like
+BeiDou B1I: the NH10 code is found from the sign changes and wiped off. The
+symbols last 10 ms.
 
 Band. The main lobe is ±10.23 MHz wide; the HackRF records at most 20 MS/s
 (±10 MHz) at 1176.45 MHz with a 20 MHz filter (gnsslab record --band l5).

@@ -106,6 +106,8 @@ recordings work too.
 * **Double peaks:** two alarms in the third run (G02, G26) without any other
   sign of spoofing, not explained yet. None in the two runs with the
   SPK6618H (18 December 2026).
+* **L5 band:** GPS L5, E5a and B2a are followed on their pilots like E5b (20 December
+  2026, checked with the recording; not yet live).
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
   (19 December 2026). First position now after 27 s (L5 band: 58 s).
   Weak B2b satellites (34 dB-Hz) now give nearly every

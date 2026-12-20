@@ -1,11 +1,12 @@
-"""Stage 10: tracking of Galileo E5a (E5a-I, the data component).
+"""Stage 10: tracking of Galileo E5a (data E5a-I, pilot E5a-Q).
 
 The same channel as GPS L5 (l5tracking): the 10230-chip E5a-I code at
 10.23 Mchip/s, the E5a carrier (= L5) for the code Doppler aiding, and on
 every 20-ms F/NAV symbol the 20-chip secondary code CS20. Its change pattern
 in the FLL phase gives the symbol start; from then on the secondary chips are
 wiped off, the PLL integrates up to 20 ms coherently and the track's "bits"
-are the 20-ms F/NAV symbols.
+are the 20-ms F/NAV symbols. Once the CS100 code of the pilot E5a-Q is found
+(looked for from the first moment), the loops follow the pilot over 20 ms.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ class E5aTracker(ChannelTracker):
 
     def _code(self, prn: int) -> np.ndarray:
         return e5a.code(prn, "I")
+
+    def _pilot(self, prn: int) -> Optional[tuple]:
+        return e5a.code(prn, "Q"), e5a.secondary_q(prn)
 
     def _boundary(self, hist: np.ndarray) -> Optional[int]:
         return nh_boundary(hist, e5a.CS20)

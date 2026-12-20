@@ -2568,7 +2568,7 @@ def _tracking_options(p):
                    help="FLL assist in PLL mode [Hz] (default 1, 0 = off)")
     p.add_argument("--bn-dll", type=float, default=0.5, help="DLL bandwidth [Hz] (default 0.5)")
     p.add_argument("--no-pilot", action="store_true",
-                   help="Galileo E5b: follow the data component alone, not the pilot E5b-Q")
+                   help="L5, E5a, B2a, E5b: follow the data component alone, not the pilot")
     p.add_argument("--correlator-spacing", type=float, default=1.0,
                    help="early–late spacing [chips] (default 1)")
     p.add_argument("--processes", type=int, default=0,

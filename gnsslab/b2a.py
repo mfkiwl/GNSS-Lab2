@@ -21,8 +21,8 @@ tables 5-2/5-3 (s2,1 … s2,13). Output stage 13, feedback of the stages of the
 exponents into stage 1. The tables also give the first and last 24 chips:
 the tests compare all 63 data, 63 pilot and 63 secondary codes.
 
-GNSS-Lab tracks B2a_data like GPS L5 I5 (the secondary code found from the
-sign changes, 5-ms symbols); the pilot is generated in synthetic signals.
+GNSS-Lab follows the pilot (b2atracking); as long as it is not found, B2a_data like
+GPS L5 I5 (the secondary code found from the sign changes, 5-ms symbols).
 """
 
 from __future__ import annotations

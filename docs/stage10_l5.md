@@ -62,9 +62,26 @@ start; from then on every prompt is multiplied by its NH chip and the PLL
 integrates up to 10 ms coherently. The track's "bits" are the 10-ms CNAV
 symbols.
 
-The pilot Q5 is not tracked yet. That leaves half of the signal power
-unused (C/N0 3 dB below the total) – a pilot tracker would be the next
-improvement, and the condition for weak signals.
+That is the start without the pilot. Normally the pilot Q5 is found in the first
+200 ms and followed from then on.
+
+### Tracking on the pilots (Q5, E5a-Q, B2a_pilot)
+
+The same method as for E5b-Q ([stage 14](stage14_e5b.md)): the first 200 ms are searched
+for the start of the secondary code and the frequency, which also gives the symbol
+start. Then the loops integrate 20 ms coherently on the pilot, and the data symbols
+join with the sign the pilot gives them. The secondary codes are NH20 for L5, CS100
+for E5a-Q and the 100-chip Weil code for B2a_pilot. `--no-pilot` follows the data
+component alone.
+
+Recording of 17 December 2026, first 24 s, 11 satellites, partly with noise added:
+
+| Noise added | Pilot followed to the end | C/N0 of one component [dB-Hz] |
+|---|---|---|
+| none | 11 of 11 | 32–45 |
+| +5 dB | 11 of 11, all messages read | 26–39 |
+| +8 dB | 10 of 11 (GPS 14 at 23.5 dB-Hz lost) | 24–36 |
+| +10 dB | 7 of 11 (the others at about 25 dB-Hz or less) | 24–34 |
 
 ## CNAV (`cnav.py`, IS-GPS-705J 20.3)
 
@@ -121,8 +138,8 @@ codes in tables 16 and 17.
 
 **Secondary codes** (3.5, tables 20–22): E5a-I carries CS20 = 842E9 (hex)
 on every 20-ms symbol, the same for all satellites; E5a-Q carries a 100-chip
-code of its own (CS100n). The tracker finds CS20 from the sign changes like
-NH10 on L5 and integrates up to 20 ms coherently.
+code of its own (CS100n). The tracker follows E5a-Q (see above); without the pilot it
+finds CS20 from the sign changes like NH10 on L5 and integrates up to 20 ms coherently.
 
 **Search.** A 1-ms search block that does not start at the code start
 straddles a code period boundary; where the secondary chip flips, the two
@@ -187,7 +204,7 @@ codes match.
 (the same for all satellites); B2a_pilot a 100-chip truncated Weil code of
 length 1021 (phase difference w and truncation point p per satellite,
 table 5-4 – all 63 match; the Weil code is the one of B1C). GNSS-Lab tracks
-B2a_data like L5 I5: the change pattern 00010 in the FLL phase gives the
+the B2a pilot (see above); without it B2a_data is followed like L5 I5: the change pattern 00010 in the FLL phase gives the
 symbol start, coherent integration over 1 or 5 ms. The search sums data and
 pilot and integrates 20 ms by default – the pilot's secondary code changes
 sign at about half of the code periods.
