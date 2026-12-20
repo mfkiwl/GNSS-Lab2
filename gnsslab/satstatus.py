@@ -76,6 +76,17 @@ def sat_name(sid: int) -> Optional[str]:
     return f"{m.group(1)}{m.group(2)}" if m else None
 
 
+def signal_name(sid: int) -> Optional[str]:
+    """Key of the status list: the satellite ('G05'), but the signals of the L5 and
+    E5b bands by their own name ('G05 L5', 'E14 E5a'): they carry a health flag of
+    their own – every GPS satellite is healthy on L1 and flags L5 as unhealthy."""
+    return None if sat_name(sid) is None else \
+        po.sat_label(sid) if po.system_of(sid) in BAND_SIGNALS else sat_name(sid)
+
+
+BAND_SIGNALS = ("l5", "e5a", "b2a", "e5b", "b2b")
+
+
 def system_of(name: str) -> str:
     return {"G": "gps", "E": "galileo", "C": "beidou"}[name[0]]
 
@@ -274,7 +285,7 @@ class SignalStatus:
 
     def update(self, t_unix: float, sid: int, system: str, eph: dict, source: str) -> Optional[str]:
         """Takes one message; returns a text when the status changed."""
-        name = sat_name(sid)
+        name = signal_name(sid)
         if name is None:
             return None
         healthy = eph.get("health", 0) == 0
@@ -301,7 +312,8 @@ def compare(signal: Dict[str, dict], operator: Dict[str, dict],
     """Disagreements: [{'sat', 'level' (1 spoofing hint, 0 note), 'text'}]."""
     out = []
     for name, s in sorted(signal.items()):
-        o = operator.get(name)
+        sat = name.split()[0]                            # 'E14 E5a' → 'E14'
+        o = operator.get(sat)
         if o is None or o["status"] == UNKNOWN:
             continue
         if s["healthy"] and o["status"] in (NOT_USABLE, TESTING, COMMISSIONING):
@@ -309,9 +321,10 @@ def compare(signal: Dict[str, dict], operator: Dict[str, dict],
             out.append({"sat": name, "level": 1 if s["source"] == "ephemeris" else 0,
                         "text": f"{name}: signal says healthy, {o['source']} says "
                                 f"{o['status']} ({why})"
-                                + (" – used for the position" if used and name in used
+                                + (" – used for the position" if used and sat in used
                                    else "")})
-        elif not s["healthy"] and o["status"] == USABLE:
+        elif not s["healthy"] and o["status"] == USABLE and not name.endswith(" L5"):
+            # (GPS L5 is not operational yet; the page speaks of the satellite)
             out.append({"sat": name, "level": 0,
                         "text": f"{name}: signal says {s['text']}, {o['source']} says usable "
                                 f"(the page may lag)"})
@@ -322,7 +335,7 @@ def info(signal: Dict[str, dict], operator: Dict[str, dict], findings: List[dict
          notes: List[str], t_unix: float) -> dict:
     sats = {}
     for name in sorted(set(signal) | set(operator), key=lambda n: (n[0], n)):
-        s, o = signal.get(name), operator.get(name)
+        s, o = signal.get(name), operator.get(name.split()[0])
         sats[name] = {"system": system_of(name),
                       "signal": None if s is None else {
                           "healthy": s["healthy"], "text": s["text"], "source": s["source"],
@@ -346,14 +359,14 @@ def _iso(t: Optional[float]) -> Optional[str]:
 def text_table(d: dict) -> str:
     """The info as a readable table."""
     lines = [f"GNSS-Lab satellite status, {d['time']}", "",
-             f"{'Sat':<4} {'Signal':<34} {'Operator':<16} Reason"]
+             f"{'Sat':<7} {'Signal':<34} {'Operator':<16} Reason"]
     for name, r in d["satellites"].items():
         s, o = r["signal"], r["operator"] or {}
         sig = "–" if s is None else f"{s['text']} ({s['source']})"
         reason = o.get("subject") or ""
         if o.get("outage"):
             reason = f"{reason} [{o['outage'][0]} – {o['outage'][1]}]".strip()
-        lines.append(f"{name:<4} {sig:<34} {o.get('status', '–'):<16} {reason}")
+        lines.append(f"{name:<7} {sig:<34} {o.get('status', '–'):<16} {reason}")
     if d["disagreements"]:
         lines += ["", "Disagreements:"] + [f"  {x}" for x in d["disagreements"]]
     if d["notes"]:

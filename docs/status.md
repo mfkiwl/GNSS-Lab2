@@ -75,8 +75,12 @@ recordings work too.
   satellites are found again after a gap (up to four attempts). A run
   with 40 gaps had no wrong position. Since the HackRF is read by a process of
   its own: 30 and 60 min without any gap (before: 3–40 in 30 min; stage 10).
-  Open: the first position after 300 s and more with few satellites; 20–30 s without a
-  position after a gap until the next time marks.
+  Tracking on the pilots live (20 December 2026, 10 min): all satellites held,
+  spread below 1 m, height as on L1. After a gap one time mark is enough for
+  all satellites: position again after 7 s instead of 20–30 s (replayed
+  recording; a real gap live has not occurred since).
+  Open: the first position after 300 s and more with few satellites; the E5a–B2a
+  bias settles slowly with few satellites of one system.
 * **Cache emptied by macOS (fixed):** ephemerides, almanacs and the OSNMA
   files in `~/Library/Caches/GNSS-Lab` were gone on 18 December 2026, most
   likely removed by macOS while the disk was 94 % full. The files now live in

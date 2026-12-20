@@ -409,6 +409,22 @@ def test_data_gap_is_a_note_not_a_finding():
                                   "clock_ms": pytest.approx(3.24), "open": False}]
 
 
+def test_clock_step_of_a_second_gap_within_a_minute():
+    """Replay of 20 Dec 2026: the clock before the first gap falsified the length of
+    the second one (3.592 instead of 5.500 ms)."""
+    f = po.maidenhead_square("JO31jf")
+    here = po.lla_to_ecef(f["lat"] + 0.005, f["lon"], 80.0)
+    notes, ms = [], 299792.458
+    g = gd.Guard(2e6, message=lambda t, m: notes.append(m))
+    _steady(g, here, 0, 8)
+    g.data_gap(8.0, [3, 8, 14, 22], "channels faded at once")   # too early to be judged
+    _steady(g, here, 14, 45, jump_m=9.0 * ms)
+    g.data_gap(45.0, [3, 8, 14, 22], "channels faded at once")
+    _steady(g, here, 52, 70, jump_m=14.5 * ms)
+    assert any("stepped by 5.500 ms" in n for n in notes), notes
+    assert g.p["clock"].max_level == 0
+
+
 def test_cn0_drop_just_before_a_gap_is_withdrawn():
     """2nd 60-min run: the common C/N0 alarm came 1.2 s before the receiver
     detected the gap; the gap withdraws it."""

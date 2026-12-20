@@ -1126,6 +1126,7 @@ class LiveChannel:
     l5msgs: Dict[int, object] = field(default_factory=dict)   # L5 band: by absolute period
     l5note: str = ""                               # L5 band: state of the ephemeris
     time_mark: Optional[tuple] = None              # (absolute code period, transmit time)
+    shared: Optional[tuple] = None                 # … calculated, not decoded (_share_time)
     eph: Optional[dict] = None
     eph_source: str = ""
     week: Optional[int] = None
@@ -1281,6 +1282,7 @@ class LiveReceiver:
         self._next_fade = 0
         self.data_gaps: List[dict] = []          # (t, satellites) of every bridged gap
         self._wall0: Optional[float] = None
+        self._lag: deque = deque()                 # (signal time, wall clock − signal)
         self._short_seen = 0.0
         self._weak_noted = False
         self._full_noted = False
@@ -1374,6 +1376,8 @@ class LiveReceiver:
                 self._check_peaks(wait=True)
         return len(blocks)
 
+    WALL_START_S, WALL_WINDOW_S = 6.0, 3.0      # comparison of signal and wall clock [s]
+
     def _behind(self) -> None:
         """Blocks the source dropped because the receiver fell behind real time,
         and (live) signal that went missing before it reached us: the signal
@@ -1381,10 +1385,19 @@ class LiveReceiver:
         if not self.source.blocking and isinstance(self.source, (HackRFSource, WideSource)):
             now = time.time()
             got = (self.ring.end + self.source.backlog) / self.fs
+            # Delays in the pipe come and go, lost samples stay lost: the smallest
+            # deficit of the last seconds counts. The HackRF and its process start up
+            # unevenly, so the comparison begins after that.
+            end = self.ring.end / self.fs
+            self._lag.append((end, now - got))
+            while self._lag[0][0] < end - self.WALL_WINDOW_S:
+                self._lag.popleft()
+            lag = min(x for _, x in self._lag)
             if self._wall0 is None:
-                self._wall0 = now - got
+                if end >= self.WALL_START_S:
+                    self._wall0 = lag
             else:
-                short = (now - self._wall0) - got
+                short = lag - self._wall0
                 if self.guard:
                     self.guard.wall_deficit(short)
                 if short > self._short_seen + 0.2:
@@ -2672,10 +2685,88 @@ class LiveReceiver:
         return self.week
 
     # ---- position ----------------------------------------------------------
+    SHARE_AGE_S = 120.0                 # last position at most this old …
+    SHARE_TOL_S = 1e-4                  # … and 0.1 ms: 30 km of movement in between
+
+    def _share_time(self) -> None:
+        """L5 and E5b band, after a data gap: one satellite with a time mark gives
+        it to the others. Each would otherwise wait for its own next message – F/NAV
+        of E5a up to 20 s, B-CNAV2 of B2a up to 6 s (live runs of 19 Dec 2026: no
+        position for 20–30 s after each gap, BeiDou was ready long before Galileo).
+
+        The receiver time follows from the first satellite, the last position and the
+        orbits, the transmit time of the others from that to some µs. It must agree
+        with their code (whole ms) and symbols, else nothing is taken over. The own
+        time mark replaces the calculated one as soon as it is decoded."""
+        last = self.solutions[-1] if self.solutions else None
+        if last is None or self.ring.end - last.sample > self.SHARE_AGE_S * self.fs:
+            return
+        have, need = [], []
+        for lc in self.channels.values():
+            if lc.system in FAST_CODES and lc.eph is not None and not lc.eph.get("health", 0):
+                if lc.time_mark is None:
+                    need.append(lc)
+                elif lc.time_mark is not lc.shared:
+                    have.append(lc)
+        if not have or not need:
+            return
+        rx = np.asarray(last.ecef, dtype=float)
+
+        def newest(lc):
+            """(absolute code period, its start sample, periods since a symbol start)."""
+            tr = lc.tracker.track(copy=False)
+            n = len(tr.data["sample"])
+            if n < 300 or tr.bit_boundary is None \
+                    or not (tr.data["mode"][-50:] == MODE_PLL).all() \
+                    or _faded(tr.data["cn0"], lc.periods_per_s) \
+                    or _dipped(tr.data["cn0"], lc.periods_per_s):
+                return None
+            sync = lc.tracker.SYNC_PERIOD
+            return tr.k0 + n - 1, float(tr.data["sample"][-1]), (n - 1 - tr.bit_boundary) % sync
+
+        def to_gps(lc, t):
+            """System time of the satellite → GPS time, as in _position."""
+            return t - (po.ggto_s(self.ggto, t) if lc.system in ("e5a", "e5b") else
+                        po.bgto_s(self.bgto, t) if lc.system in ("b2a", "b2b") else 0.0)
+
+        times = []                                       # GPS time of sample 0
+        for lc in have:
+            x = newest(lc)
+            if x is None:
+                continue
+            k, sample, _ = x
+            t_sv = to_gps(lc, lc.time_mark[1] + (k - lc.time_mark[0]) / lc.periods_per_s)
+            t_tx = t_sv - nv.clock_correction(lc.eph, t_sv)
+            travel = 0.075
+            for _ in range(3):
+                travel = float(np.linalg.norm(
+                    po.sagnac(po.satellite_position(lc.eph, t_tx), travel) - rx)) / C
+            times.append(t_tx + travel - sample / self.fs)
+        if not times or max(times) - min(times) > self.SHARE_TOL_S:
+            return                                       # also: a mark from before a gap
+        t0, named = float(np.median(times)), []
+        for lc in need:
+            x = newest(lc)
+            if x is None:
+                continue
+            k, sample, in_symbol = x
+            t_sv, _az, _el = po.signal_time(lc.eph, rx, t0 + sample / self.fs, atmosphere=False)
+            t_sv += t_sv - to_gps(lc, t_sv)
+            count = round(t_sv * lc.periods_per_s)       # code periods of the week
+            if abs(t_sv - count / lc.periods_per_s) > self.SHARE_TOL_S \
+                    or (count - in_symbol) % lc.tracker.SYNC_PERIOD:
+                continue
+            lc.time_mark = lc.shared = (k, (count / lc.periods_per_s) % nv.WEEK_S)
+            named.append(po.sat_label(lc.prn))
+        if named:
+            self.report(f"time taken over from {po.sat_label(have[0].prn)} and the last position: "
+                        f"{', '.join(named)}")
+
     def _position(self) -> None:
         if self.ring.end < self.next_pos:
             return
         self.next_pos = self.ring.end + int(self.par.interval * self.fs)
+        self._share_time()
         chans = []
         without = []
         for lc in self.channels.values():

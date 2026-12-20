@@ -584,10 +584,58 @@ to seven satellites, poor geometry (median PDOP 13): distance from the median
 position 2.7 m (median), 7 m (95 %), at most 9 m. The guard reported one new
 spectral line at +4131 kHz for 10 s. Mean load 51 %.
 
+**Control run H** (20 December 2026, 17:59, 10 min, the first live run with
+tracking on the pilots): no data gap. First position after 47 s (three
+ephemerides of B2a after 20 s, E5a needs 40 s), then 553 positions. All six
+satellites of the first position were held to the end, E21 and E23 E5a at
+31–36 dB-Hz; C28 B2a was found later at 28–30 dB-Hz and held too. After
+the first minute the position spread by 0.7 m east, 0.4 m north and 0.8 m up
+(PDOP 4.1), residuals 0.4 m. Mean load 65 %. G26 and G27 L5 and E14 E5a
+were flagged unhealthy, not used and released.
+
+* **Height:** 98 m above the ellipsoid. The long runs on L1 of 17 and
+  18 December lie within 3 m of it (mean values 0.5 m lower to 2.6 m higher).
+  The 6–8 m of the recording of 17 December are not a property of the band.
+* **E5a–B2a bias:** from the first position on within 2.5 m of the mean one,
+  no slow settling to be seen. With three satellites of each system it is well
+  determined; runs with few satellites of one system still need time.
+
 So 90 min without a gap, after 3–40 gaps in each of the five 30-min runs with
 the reading thread. The exact step that held the thread up is not identified.
 Recordings at 20 MS/s had gaps without any live processing (stage 7), so a
 second cause remains.
+
+### One time mark is enough after a gap
+
+After a gap each satellite had to decode its own next time mark: B2a within
+6 s, E5a within 20 s. BeiDou was ready, Galileo was still waiting, and the
+position was missing for 20–30 s. Now the first satellite with a time mark
+gives the time to the others (`LiveReceiver._share_time`): with the last
+position and the orbits the receiver time follows from it, and from that the
+transmit time of every other satellite to some µs. Two checks guard against
+errors: the result must lie on a whole code period within 0.1 ms, and the
+symbols must begin where the code period says. The satellite's own time mark
+replaces the calculated one as soon as it is decoded. The last position
+may be up to 2 min old. It works on the L5 and the E5b band.
+
+Checked with the recording of 17 December, replayed through the live
+receiver with another 5.5 ms cut out after 100 s:
+
+| Gap noticed | Position again |
+|---|---|
+| 22.9 s (in the recording) | after 6 s with the 4 B2a satellites (no E5a ephemeris yet; their own time marks came after 18 s) |
+| 100.5 s (cut out) | after 6.5 s with 7 satellites, 3 of them E5a with the calculated time |
+
+The receiver clock stepped by 5.500 ms, the length of the piece cut out. For
+the B2a satellites the calculated and the decoded time marks agree exactly.
+Live with a real gap this has not been seen yet: since the reading process
+there were none.
+
+Two messages were wrong and are corrected: "signal 0.37 s shorter than the
+time that passed" after every start (the comparison with the wall clock now
+begins after 6 s, and only a deficit that stays for 3 s counts), and "G27:
+signal now unhealthy" (that is the flag of L5, see
+[stage 12](stage12_satstatus.md)).
 
 ### Gap search on the L5 band
 

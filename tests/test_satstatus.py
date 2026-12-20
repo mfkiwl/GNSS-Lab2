@@ -157,5 +157,23 @@ def test_info_file(tmp_path):
     assert back["satellites"]["E14"]["operator"]["status"] == "not usable"
     assert back["time"] == "2026-12-13 18:00:00 UTC"
     txt = (tmp_path / "status" / "satstatus.txt").read_text()
-    assert "E14  out of service (ephemeris)" in txt and "GSAT0201 AND GSAT0202" in txt
+    assert "E14     out of service (ephemeris)" in txt and "GSAT0201 AND GSAT0202" in txt
     assert "European GNSS Service Centre" in txt and "a note" in txt
+
+
+def test_l5_health_is_kept_apart_from_l1():
+    """GPS L5 is flagged unhealthy on every satellite: that is not the status of the
+    satellite (live run of 20 Dec 2026: 'G27: signal now unhealthy')."""
+    s = ss.SignalStatus()
+    s.update(NOW, 27, "gps", {"health": 0}, "almanac")
+    assert s.update(NOW + 1, po.L5_ID + 27, "l5", {"health": 1}, "ephemeris") is None
+    s.update(NOW + 1, po.E5A_ID + 9, "e5a", {"health": 0}, "ephemeris")
+    assert s.sats["G27"]["healthy"] and not s.sats["G27 L5"]["healthy"] and not s.changes
+    op = {"G27": {"status": ss.USABLE, "source": "NAVCEN"},
+          "E09": {"status": ss.NOT_USABLE, "source": "GSC"}}
+    found = ss.compare(s.sats, op, used={"E09"})
+    assert [(x["sat"], x["level"]) for x in found] == [("E09 E5a", 1)]
+    assert "used for the position" in found[0]["text"]
+    d = ss.info(s.sats, op, found, [], NOW)
+    assert d["satellites"]["G27 L5"]["operator"]["status"] == ss.USABLE
+    assert "G27 L5" in ss.text_table(d)

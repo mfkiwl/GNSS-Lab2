@@ -19,6 +19,12 @@ of the system sends for all others); the almanac fills in the satellites
 that are not tracked. Every change is reported, for example
 “E14: signal now healthy (was out of service, ephemeris)”.
 
+The signals of the L5 and E5b bands have an entry of their own (`G27 L5`,
+`E14 E5a`), since they carry their own health flag: GPS satellites are
+healthy on L1 and flag L5 as unhealthy. Until 20 December 2026 an L5 run
+overwrote the status of the satellite. No note is written when GPS L5 says
+unhealthy and the operator says usable.
+
 ## Status of the operators
 
 | System | Operator | Page | Status |
@@ -57,10 +63,10 @@ Live with the HackRF the status is written every minute to
 ```
 GNSS-Lab satellite status, 2026-12-13 18:00:00 UTC
 
-Sat  Signal                             Operator         Reason
-E14  out of service (ephemeris)         not usable       GSAT0201 AND GSAT0202 UNAVAILABLE
-E26  healthy (ephemeris)                usable
-G21  healthy (almanac)                  usable           SVN81 (PRN21) UNUSABLE JDAY 326/0937 - JDAY 326/1304
+Sat     Signal                             Operator         Reason
+E14     out of service (ephemeris)         not usable       GSAT0201 AND GSAT0202 UNAVAILABLE
+E26     healthy (ephemeris)                usable
+G21     healthy (almanac)                  usable           SVN81 (PRN21) UNUSABLE JDAY 326/0937 - JDAY 326/1304
 …
 ```
 

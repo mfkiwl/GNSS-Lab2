@@ -779,7 +779,9 @@ class Guard:
         # with the clock before the gap: a step up to gap_clock_ms is the gap itself.
         if self._clock_gap is not None:
             g0 = self._clock_gap["t"]
-            pre = [(tt, c) for tt, _, c, _ in self._pos if g0 - 60 <= tt < g0]
+            # (not from before an earlier gap: that one stepped the clock as well)
+            since = max(g0 - 60, self._clock_since)
+            pre = [(tt, c) for tt, _, c, _ in self._pos if since <= tt < g0]
             if len(pre) >= 10:
                 tt = np.array([a for a, _ in pre])
                 uu = np.array([c for _, c in pre])

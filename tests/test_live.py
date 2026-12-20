@@ -833,3 +833,109 @@ def test_running_search_does_not_hold_up_the_end(tmp_path):
     while not job.done() and time.time() < end:
         time.sleep(0.02)
     assert job.done()
+
+
+def test_time_is_shared_after_a_gap():
+    """After a data gap one satellite with a time mark gives it to the others: exact to
+    the code period, only if code and symbols agree, and never from a calculated mark."""
+    from types import SimpleNamespace
+    from gnsslab import bcnav2, fnav, live, navigation as nv
+    from gnsslab.tracking import MODE_PLL
+    f, t0, n = po.maidenhead_square("JN58"), 345600.0, 4000
+    sz, _ = po.scenario_from_orbits(f["lat"], f["lon"], 75.0, t0, 1.0, fs=10e6, max_sats=2,
+                                    seed=4, e5a=True, b2a=True)
+    example = {"e5a": fnav.example_ephemeris, "b2a": bcnav2.example_ephemeris}
+    pos = po.lla_to_ecef(f["lat"], f["lon"], 75.0)
+    sync = {"e5a": 20, "b2a": 5}
+
+    def receiver(move=0.0):
+        rx = _l5_receiver()
+        rx.ring.end = int(5 * rx.fs)
+        rx.ggto = rx.bgto = None
+        rx.solutions = [SimpleNamespace(ecef=pos + [3000.0, 0.0, 0.0], sample=0.0)]
+        truth = {}
+        for s in sz.sats:
+            sid = po.sat_id(s.system, s.prn)
+            eph = example[s.system](s.prn, nv.toe_for(t0), 2448)
+            # satellite time at 1 s and 5 s of the recording: code periods in between
+            a, b = (po.signal_time(eph, pos, t0 + t)[0] for t in (1.0, 4.99))
+            first = int(np.ceil(a * 1000))
+            periods = first + np.arange(n)
+            sample = (1.0 + (periods / 1000 - a) * 3.99 / (b - a)) * rx.fs
+            if s.system == "b2a":
+                sample += move * rx.fs
+            data = {"sample": sample, "mode": np.full(n, MODE_PLL), "cn0": np.full(n, 40.0)}
+            tr = SimpleNamespace(data=data, k0=700, bit_boundary=-first % sync[s.system])
+            lc = live.LiveChannel(SimpleNamespace(SYSTEM=s.system, SYNC_PERIOD=sync[s.system],
+                                                  prn=s.prn, track=lambda copy, tr=tr: tr), 0, sid)
+            lc.eph = dict(eph)
+            rx.channels[sid], truth[sid] = lc, (first - 700) / 1000
+        return rx, truth
+
+    def offset(lc):
+        return lc.time_mark[1] - lc.time_mark[0] / 1000
+
+    rx, truth = receiver()
+    ids = list(rx.channels)
+    assert len(ids) == 4
+    rx._share_time()                                        # nobody has a time mark
+    assert all(lc.time_mark is None for lc in rx.channels.values())
+    giver = next(i for i in ids if rx.channels[i].system == "b2a")
+    rx.channels[giver].time_mark = (800, truth[giver] + 0.8)
+    rx._share_time()
+    for i in ids:
+        assert abs(offset(rx.channels[i]) - truth[i]) < 1e-6, po.sat_label(i)
+    assert any("time taken over" in str(m) for m in rx.messages)
+    # a calculated mark gives nothing: the only decoded one is gone
+    other = next(i for i in ids if i != giver)
+    rx.channels[giver].time_mark = rx.channels[other].time_mark = None
+    rx._share_time()
+    assert rx.channels[giver].time_mark is None and rx.channels[other].time_mark is None
+    # the code does not fit the calculated time: nothing taken over
+    rx, truth = receiver(move=0.0004)
+    rx.channels[giver].time_mark = (800, truth[giver] + 0.8)
+    rx._share_time()
+    assert all(rx.channels[i].time_mark is None for i in ids
+               if rx.channels[i].system == "e5a")
+    # whole ms off: the symbols do not fit
+    rx, truth = receiver()
+    rx.channels[giver].time_mark = (800, truth[giver] + 0.803)
+    rx._share_time()
+    assert all(rx.channels[i].time_mark is None for i in ids if i != giver)
+    # unhealthy satellites neither give nor take; an old position is not used
+    rx, truth = receiver()
+    rx.channels[giver].time_mark = (800, truth[giver] + 0.8)
+    rx.channels[giver].eph["health"] = 1
+    rx._share_time()
+    rx.channels[giver].eph["health"] = 0
+    rx.solutions[0].sample = -(rx.SHARE_AGE_S + 1) * rx.fs
+    rx._share_time()
+    assert sum(lc.time_mark is not None for lc in rx.channels.values()) == 1
+
+
+def test_wall_clock_comparison_ignores_start_and_delays(monkeypatch):
+    """Live run of 20 Dec 2026: "signal 0.37 s shorter" 2 s after every start. Only a
+    deficit that stays counts."""
+    from collections import deque
+    from types import SimpleNamespace
+    from gnsslab import live
+
+    def run(lag):
+        rx = _l5_receiver()
+        rx.source = live.HackRFSource.__new__(live.HackRFSource)
+        rx.source.blocking, rx.source.dropped = False, 0
+        monkeypatch.setattr(live.HackRFSource, "backlog", 0, raising=False)
+        rx._wall0, rx._short_seen, rx._lag, rx._dropped_seen = None, 0.0, deque(), 0
+        said = []
+        rx.report = said.append
+        for k in range(1, 300):
+            t = 0.1 * k
+            rx.ring.end = int(t * rx.fs)
+            monkeypatch.setattr(live.time, "time", lambda t=t: 1000.0 + t + lag(t))
+            rx._behind()
+        return said
+
+    assert not run(lambda t: 0.37 if t > 2.0 else 0.0)              # start of the HackRF
+    assert not run(lambda t: 0.5 if 12.0 < t < 14.0 else 0.0)       # a delay, caught up
+    lost = run(lambda t: 0.5 if t > 15.0 else 0.0)
+    assert len(lost) == 1 and "0.50 s shorter" in lost[0]
