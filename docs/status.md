@@ -68,8 +68,9 @@ recordings work too.
 ## Open
 
 * **Own L5-band signals:** recorded (17 December 2026) and live with the
-  HackRF (18 December 2026). GPS L5 in a position: the satellites flag L5
-  unhealthy. 30-min live runs (18/19 December 2026): data gaps are now
+  HackRF (18 December 2026). GPS L5 in a position: not possible while
+  the satellites flag their own L5 signal as unhealthy (not a fault of the receiver, see the
+  [FAQ](faq.md#why-is-gps-l5-received-but-not-used-for-the-position)). 30-min live runs (18/19 December 2026): data gaps are now
   noticed with few weak satellites too (common code shift), and weak
   satellites are found again after a gap (up to four attempts). A run
   with 40 gaps had no wrong position. Since the HackRF is read by a process of

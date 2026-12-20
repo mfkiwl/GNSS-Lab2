@@ -193,6 +193,24 @@ multi-band antenna, and a dual-frequency (ionosphere-free) position a second
 HackRF. So far stage 10 is tested with synthetic signals – see
 docs/stage10_l5.md.
 
+### Why is GPS L5 received but not used for the position?
+
+Because the satellites say so themselves. Every GPS satellite sends a health
+flag for its L5 signal in its own message (CNAV type 10), and in all
+recordings and live runs up to December 2026 it was set to "unhealthy": GPS L5
+has not been declared operational yet.
+
+- **What GNSS-Lab does:** it finds and tracks the satellites and decodes their
+  messages, but leaves them out of the position and reports "satellite flagged
+  unhealthy – not used". In a live run they may be released when the computer
+  is busy.
+- **This is not a fault** of the receiver, the antenna or the reception. There is
+  deliberately no option to use them anyway.
+- **The L5 band still gives a position**, from Galileo E5a and BeiDou B2a. At
+  least four of their satellites are needed, so the first position can take longer.
+- **When it changes:** as soon as a satellite sends the flag as healthy, it is used,
+  without any change to GNSS-Lab. GPS L1 is not affected; it has a flag of its own.
+
 ### Why does BeiDou time need "+14 s"?
 
 BeiDou time (BDT) started on 1 January 2006 and, like GPS time, has no leap

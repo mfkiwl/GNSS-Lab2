@@ -114,6 +114,12 @@ least every 48 s).
 
 ## Position
 
+**GPS L5 does not count for the position at present.** The satellites flag their L5
+signal as unhealthy in CNAV type 10 (L5 health); GNSS-Lab respects this. The
+satellites are tracked and decoded, but only Galileo E5a and BeiDou B2a give the
+position. A satellite is used as soon as it sends the flag as healthy
+([FAQ](faq.md#why-is-gps-l5-received-but-not-used-for-the-position)).
+
 An L5 position is a GPS position with another signal: satellite ids
 `L5_ID + PRN` (labels "G05 L5"), no inter-system bias. Synthetic result
 (7 satellites, 22 s at 12 MS/s, Kalman filter): 0.00 km from the true
