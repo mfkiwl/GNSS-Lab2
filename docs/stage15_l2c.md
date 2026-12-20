@@ -11,7 +11,7 @@ codes, CNAV).
 | 3 | CNAV message at 25 bit/s | done |
 | 4 | Position, command line | done |
 | 5 | Live operation, gap search, user interface | done |
-| 6 | Real signals | **open** – everything below was tested with synthetic signals only |
+| 6 | Real signals | recording and one live run done (20 December 2026); position only with four satellites in poor geometry |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -38,8 +38,7 @@ together 1.023 Mchip/s. 4 MS/s are enough, as on L1.
 Both come from one 27-stage register, short-cycled with an initial state per
 satellite. The test compares the states at the end of both codes with the
 table for PRN 1 and 2. That the CM chip comes first is taken from the
-specification and is also built into the test generator; only a real signal can
-confirm it independently.
+specification and was confirmed with real satellites on 20 December 2026.
 
 ## Search
 
@@ -92,10 +91,34 @@ below 40 % of one core.
 `gnsslab gaps FILE --band l2c` finds the same gap with its length (5.500 ms). Its
 moment is known to 20 ms only, its length modulo 20 ms.
 
+## Real signals (20 December 2026)
+
+HackRF One, multi-band antenna indoors at a window.
+
+**Recording, 120 s, no gaps.** G07, G08 and G26 (26 to 35 dB-Hz) were followed to
+the end, all nine messages of each were decoded, the ephemerides are complete and
+L2 is flagged healthy. G30 (23 dB-Hz) was lost after 12 s. Three satellites give no
+position; with the position known from the L5 band, their ranges agree within
+3 m (after removing the common clock error, spread 3 to 5 m).
+
+**Live, 10 minutes.** No data gap, compute load 30 % of one core. G01, G07 and G08
+were held to the end, G30 (mostly 17 to 29 dB-Hz) for 428 s. All four ephemerides after
+66 s. 128 positions, almost all between 312 and 443 s:
+
+- G01 was below the elevation mask of 5° until 312 s, which left three usable
+  satellites. The live log only says "geometry too weak (PDOP inf)".
+- After 443 s G30 was lost and three satellites were left again.
+- Position error against the L5 band: 23 m horizontally (median, at most 37 m),
+  about 13 m too low. PDOP 7, three of the four satellites below 11°, one of them very weak.
+
+**False spoofing alarm.** At 435 s the guard check "Doppler/orbit" reported a spread of
+98 Hz. Most likely the cause is the noisy carrier of the weak G30. Without further positions
+the check was not repeated, so the alarm stayed until the end.
+
 ## Limits
 
-- No real signal has been processed yet: the order of CM and CL, the CNAV of real
-  satellites and the live run with the HackRF are unverified.
+- Not yet seen with real signals: a data gap in live operation, and a position with
+  good geometry.
 - No joint position of L1 and L2C (one HackRF receives one band at a time), and
   therefore no ionosphere-free combination.
 - L2P(Y) and the M code on the same carrier are not civil signals and not used.

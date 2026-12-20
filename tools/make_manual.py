@@ -165,7 +165,7 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
         ["14", "E5b band (1207.14 MHz): Galileo E5b and BeiDou B2b, each alone or "
                "jointly, also live",
               c("record --band e5b") + ", " + c("--system e5b+b2b")],
-        ["15", "GPS L2C (1227.60 MHz), also live (tested with synthetic signals only so far)",
+        ["15", "GPS L2C (1227.60 MHz), also live",
               c("record --band l2") + ", " + c("--system l2c")],
     ], [10, 60, 30]))
 
@@ -487,8 +487,8 @@ gnsslab guard spoof.bin --fs 2M"""))
       "then " + c("gnsslab pos FILE --system l2c") + "; live with " + c("gnsslab live --system l2c")
       + " or in tab 6 with the system <i>L2 band: GPS L2C</i>. Satellites are shown as G07 L2C. "
       "Only newer GPS satellites (Block IIR-M and later) send this signal, and a message lasts "
-      "12 s: an ephemeris takes up to a minute. A multi-band antenna is needed. Tested with "
-      "synthetic signals only so far: " + c("gnsslab synth FILE --l2c --locator JN58") + ".</p>")
+      "12 s: an ephemeris takes up to a minute. A multi-band antenna is needed. "
+      "Synthetic test file: " + c("gnsslab synth FILE --l2c --locator JN58") + ".</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
