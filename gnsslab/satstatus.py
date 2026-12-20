@@ -77,14 +77,14 @@ def sat_name(sid: int) -> Optional[str]:
 
 
 def signal_name(sid: int) -> Optional[str]:
-    """Key of the status list: the satellite ('G05'), but the signals of the L5 and
-    E5b bands by their own name ('G05 L5', 'E14 E5a'): they carry a health flag of
+    """Key of the status list: the satellite ('G05'), but the signals of the L5, E5b
+    and L2 bands by their own name ('G05 L5', 'E14 E5a'): they carry a health flag of
     their own – every GPS satellite is healthy on L1 and flags L5 as unhealthy."""
     return None if sat_name(sid) is None else \
         po.sat_label(sid) if po.system_of(sid) in BAND_SIGNALS else sat_name(sid)
 
 
-BAND_SIGNALS = ("l5", "e5a", "b2a", "e5b", "b2b")
+BAND_SIGNALS = ("l5", "e5a", "b2a", "e5b", "b2b", "l2c")
 
 
 def system_of(name: str) -> str:

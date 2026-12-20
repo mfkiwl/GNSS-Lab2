@@ -27,6 +27,8 @@ Besides GPS L1 the bands of their own are supported (find_gaps(band=…)):
 * "e5b" – the pilot of Galileo E5b (CS100) and BeiDou B2b. B2b has neither pilot
   nor secondary code and a new symbol every ms: it shows the gap, but not its
   whole ms;
+* "l2c" – the CM code of GPS L2C. It is 20 ms long, so one step of the search is
+  20 ms instead of 1 ms: the moment is found to 20 ms, the length modulo 20 ms;
 * "glonass" – the channels of the G1 band, each at its carrier offset. The sign
   changes of the meander give the whole ms modulo 20.
 
@@ -90,12 +92,15 @@ class _Sig:
 
 
 BANDS = {"gps": ("gps",), "l5": ("l5", "e5a", "b2a"), "glonass": ("glonass",),
-         "e5b": ("e5b", "b2b")}
+         "e5b": ("e5b", "b2b"), "l2c": ("l2c",)}
+PERIOD_MS = {"l2c": 20}                   # code period of the search, 1 ms for the others
 
 
 def band_of(fc: Optional[float]) -> str:
     """Band of the gap search for a centre frequency ("gps" if unknown)."""
-    from . import e5b, glonass, l5
+    from . import e5b, glonass, l2c, l5
+    if fc and abs(fc - l2c.F_L2) < 5e6:
+        return "l2c"
     if fc and abs(fc - l5.F_L5) < 10e6:
         return "l5"
     if fc and abs(fc - e5b.F_E5B) < 10e6:
@@ -108,14 +113,14 @@ def band_of(fc: Optional[float]) -> str:
 def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Optional[float],
              report) -> List[_Sig]:
     """Search for the satellites of the band at skip_ms."""
-    from . import b2a, b2b, e5a, e5b, glonass, l5
+    from . import b2a, b2b, e5a, e5b, glonass, l2c, l5
     from .acquisition import AcqParams, staged_search
     from .position import sat_id
     out = []
     for system in BANDS[band]:
         par = {"gps": AcqParams, "l5": l5.acq_params, "e5a": e5a.acq_params,
                "b2a": b2a.acq_params, "glonass": glonass.acq_params,
-               "e5b": e5b.acq_params, "b2b": b2b.acq_params}[system](fs=fs)
+               "e5b": e5b.acq_params, "b2b": b2b.acq_params, "l2c": l2c.acq_params}[system](fs=fs)
         res, _ = staged_search(path, fmt, par, skip_ms=skip_ms, report=report)
         for k in res.found():
             q, sec, off = k.prn, None, 0.0
@@ -134,6 +139,9 @@ def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Opti
             elif system == "b2b":
                 code = lambda fs, n, q=q: b2b.sampled_code(q, fs, n)
                 sec = np.ones(1, np.float32)     # symbols of 1 ms: whole periods, no edges
+            elif system == "l2c":
+                code = lambda fs, n, q=q: l2c.sampled_code(q, fs, n)
+                sec = np.ones(1, np.float32)     # a symbol per CM period, as B2b
             elif system == "glonass":
                 code = lambda fs, n: glonass.sampled_code(fs, n)
                 off = glonass.offset(q, fc or glonass.F_CENTER)
@@ -146,9 +154,10 @@ def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Opti
 class _Probe:
     """Code phase of a few satellites in a short stretch of the file."""
 
-    def __init__(self, path, fmt, fs, sigs: List[_Sig], chip_rate: float = F_CHIP):
+    def __init__(self, path, fmt, fs, sigs: List[_Sig], chip_rate: float = F_CHIP,
+                 period_ms: int = 1):
         self.path, self.fmt, self.fs = path, fmt, fs
-        self.n = int(round(fs * 1e-3))
+        self.n = int(round(fs * 1e-3 * period_ms))          # one row: a code period
         self.prns = [g.key for g in sigs]
         self.dop = {g.key: g.doppler + g.offset for g in sigs}
         self.secondary = {g.key: g.secondary for g in sigs}
@@ -208,7 +217,7 @@ class _Probe:
                 # Doppler from the rotation between ms rows (squared: data bits)
                 z = c[:, k]
                 r = np.sum((z[1:] * np.conj(z[:-1])) ** 2)
-                self.dop[p] += float(np.angle(r)) / 2 / (2 * np.pi * 1e-3)
+                self.dop[p] += float(np.angle(r)) / 2 / (2 * np.pi * self.n / self.fs)
         return out
 
     def power_at(self, start: int, ms: int, lags: dict) -> np.ndarray:
@@ -251,12 +260,15 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
               progress: Optional[Callable[[float], None]] = None,
               report=lambda s: None) -> GapReport:
     """Searches a recording for dropped samples (see module text). band: "gps"
-    (GPS L1), "l5", "e5b" or "glonass"; fc: centre frequency, for the GLONASS channels."""
+    (GPS L1), "l5", "e5b", "l2c" or "glonass"; fc: centre frequency, for the GLONASS channels."""
     total = sample_count(path, fmt)
     end = total if duration_s is None else min(total, int((start_s + duration_s) * fs))
     if band not in BANDS:
-        raise ValueError(f"unknown band {band!r} (gps, l5, e5b, glonass)")
-    chip = {"gps": F_CHIP, "l5": 10.23e6, "e5b": 10.23e6, "glonass": 0.511e6}[band]
+        raise ValueError(f"unknown band {band!r} (gps, l5, e5b, l2c, glonass)")
+    chip = {"gps": F_CHIP, "l5": 10.23e6, "e5b": 10.23e6, "glonass": 0.511e6,
+            "l2c": F_CHIP}[band]
+    period_ms = PERIOD_MS.get(band, 1)
+    probe_ms = max(5, probe_ms // period_ms)     # from here on in code periods
     if tolerance is None:                        # jumps agree within 3/8 chip, ≥ 1.5 samples
         tolerance = max(1.5, 0.375 * fs / chip)
     if min_snr is None:                          # peak / median; noise alone stays below 3
@@ -267,9 +279,9 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
     if len(found) < min_sats:
         return GapReport(fs, [], [k.key for k in found], 0, (end / fs),
                          [f"only {len(found)} satellite(s) found – no gap search"])
-    pr = _Probe(path, fmt, fs, found, chip)
+    pr = _Probe(path, fmt, fs, found, chip, period_ms)
     n = pr.n
-    step = int(round(probe_s * fs))
+    step = max(1, int(round(probe_s * fs / n))) * n       # whole code periods
     pos = int(round(start_s * fs))
     hist = {p: [] for p in pr.prns}          # (sample, unwrapped code phase)
     gaps: List[Gap] = []
@@ -318,6 +330,7 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
                     report(f"  gap at {g / fs:8.3f} s: {gap.missing:8.1f} samples missing "
                            f"({gap.missing / fs * 1e3:.3f} ms, {int(agree.sum())} satellites"
                            + (f", whole ms from the bit or secondary-code edges of {votes}" if votes else
+                              ", length modulo 20 ms" if period_ms > 1 else
                               ", whole ms unknown – assumed 0") + ")")
                     # continue the history with the jump removed
                     for p in hist:

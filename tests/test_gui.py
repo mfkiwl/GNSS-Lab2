@@ -540,6 +540,52 @@ def test_gui_steps_e5b_band(app, tmp_path):
     w.close()
 
 
+def test_gui_l2c(app, tmp_path):
+    """Tabs 2–4 and 6 with a GPS L2C recording at 1227.60 MHz."""
+    from PySide6 import QtCore
+    from gnsslab import acquisition as acq, gui, iq, tracking as tk
+    from gnsslab.gui import MainWindow
+    path, fs = str(tmp_path / "l2.bin"), 4e6
+    sz = Scenario(fs=fs, fc=1227.6e6, ppm=0.5, seed=7, sats=[
+        SatSignal(prn=7, system="l2c", doppler=1200, code_phase=1000, cn0=46,
+                  nav_tow_s=345611.0, nav_week=2448)])
+    generate_file(path, sz, 15.0)
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    w.file.setText(path)
+    w.file_changed()
+    i = next(n for n, (_, s) in enumerate(gui.STEP_SYSTEMS) if s == ("l2c",))
+    assert gui._band_offset("l2c", 1227.6e6) == 0.0 and gui._sat_text("l2c", 7) == "G07 L2C"
+    par = w.acq_tab.params({"fs": fs, "fc": 1227.6e6}, "l2c")
+    assert par.ms >= 100 and par.ms % 20 == 0
+    par.prns = [7]
+    res = acq.acquire(iq.read_iq(path, "int8", 0, int(par.ms * fs / 1000), remove_dc=True), par)
+    w.track_tab.tracks = tk.track_all(path, tk.starts_from_acq(res.as_dict()),
+                                      tk.TrackParams(fs=fs), processes=1)
+    w.track_tab.source = path
+    nt = w.nav_tab
+    nt.decode()
+    assert [nt.tab.item(r, 0).text() for r in range(nt.tab.rowCount())] == ["G07 L2C"]
+    nt.tab.selectRow(0)
+    app.processEvents()
+    assert len(nt.channels[0].messages) == 1
+    sz.sats[0].nav_tow_s = None
+    generate_file(path, sz, 1.5)                  # enough for one search
+    lt = w.live_tab
+    lt.source.setCurrentIndex(2)
+    lt.systems.setCurrentIndex(i)
+    lt.wide_on.setChecked(False)
+    lt.start()
+    t = time.time()
+    while lt.worker is not None and time.time() - t < 300:
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(10):
+        app.processEvents()
+    assert lt.worker is None
+    assert [lt.table.item(r, 0).text() for r in range(lt.table.rowCount())] == ["G07 L2C"]
+    w.close()
+
+
 def test_window_and_splitter_sizes_kept(app, tmp_path):
     """Window size and the positions of all splitters survive a restart."""
     from PySide6 import QtCore

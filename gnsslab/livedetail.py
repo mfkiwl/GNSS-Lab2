@@ -157,9 +157,9 @@ def _messages(lc) -> list:
                 for s in lc.d1.values()]
     if lc.glonass:
         return [(s.sample, 2.0, s.m, f"S{s.m}", s.ok, s.fields) for s in lc.glo_msgs]
-    if lc.system == "l5":
+    if lc.system in ("l5", "l2c"):
         from . import cnav
-        return [(m.sample, 6.0, m.mt, f"type {m.mt}", True, cnav.read_fields(m.bits, m.mt))
+        return [(m.sample, m.duration, m.mt, f"type {m.mt}", True, cnav.read_fields(m.bits, m.mt))
                 for m in lc.l5msgs.values()]
     if lc.system == "e5a":
         return [(m.sample, 10.0, m.page_type, f"page {m.page_type}", m.crc_ok, m.fields)

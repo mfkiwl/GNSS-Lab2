@@ -95,7 +95,7 @@ def content(shots: str) -> str:
 <h1 align="center" style="font-size: 30pt;">GNSS-Lab</h1>
 <p align="center" style="font-size: 15pt; color: {BLUE};">User manual</p>
 <p align="center">GNSS software receiver for HackRF One IQ data<br>
-GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF · GPS L5 · Galileo E5a/E5b · BeiDou B2a/B2b<br>live operation · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
+GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF · GPS L2C/L5 · Galileo E5a/E5b · BeiDou B2a/B2b<br>live operation · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
 <p align="center" class="small">Version {__version__} · {today}</p>
 <p>&nbsp;</p>
 """)
@@ -165,6 +165,8 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
         ["14", "E5b band (1207.14 MHz): Galileo E5b and BeiDou B2b, each alone or "
                "jointly, also live",
               c("record --band e5b") + ", " + c("--system e5b+b2b")],
+        ["15", "GPS L2C (1227.60 MHz), also live (tested with synthetic signals only so far)",
+              c("record --band l2") + ", " + c("--system l2c")],
     ], [10, 60, 30]))
 
     # ---------------------------------------------------------------- 2
@@ -303,10 +305,10 @@ gnsslab live --system both                      # live with the HackRF"""))
       "command; " + c("gnsslab COMMAND --help") + " lists all of them. Common to the "
       "processing commands: " + c("--fs") + " (sample rate, default 4e6), " + c("--format") +
       " (int8 for the HackRF, uint8, int16, float32), " + c("--fc") + " (centre "
-      "frequency, default 1575.42 MHz), " + c("--system gps|galileo|beidou|both|all|glonass|l5|e5a|b2a|e5b|b2b") +
+      "frequency, default 1575.42 MHz), " + c("--system gps|galileo|beidou|both|all|glonass|l5|e5a|b2a|e5b|b2b|l2c") +
       " (both = GPS + Galileo, all = GPS + Galileo + BeiDou, glonass = a GLONASS band "
       "file, l5/e5a/b2a = the systems of an L5 band file, combinable with + such as "
-      + c("l5+e5a+b2a") + ", and " + c("e5b+b2b") + " for an E5b band file; for the band files the sample rate is read from the file's "
+      + c("l5+e5a+b2a") + ", and " + c("e5b+b2b") + " for an E5b band file, l2c = a GPS L2C file; for the band files the sample rate is read from the file's "
       "description).</p>")
     cmds = [
         ("record FILE", "record with the HackRF (receive only)",
@@ -481,6 +483,12 @@ gnsslab guard spoof.bin --fs 2M"""))
       "systems <i>E5b band</i>. Satellites are shown as E11 E5b and C25 B2b. A multi-"
       "band antenna is needed. Synthetic test file: " + c("gnsslab synth FILE --e5b --b2b --locator JN58 "
       "--fs 10M") + ".</p>")
+    a("<p><b>GPS L2C.</b> " + c("gnsslab record FILE --band l2") + " (4 MS/s at 1227.60 MHz), "
+      "then " + c("gnsslab pos FILE --system l2c") + "; live with " + c("gnsslab live --system l2c")
+      + " or in tab 6 with the system <i>L2 band: GPS L2C</i>. Satellites are shown as G07 L2C. "
+      "Only newer GPS satellites (Block IIR-M and later) send this signal, and a message lasts "
+      "12 s: an ephemeris takes up to a minute. A multi-band antenna is needed. Tested with "
+      "synthetic signals only so far: " + c("gnsslab synth FILE --l2c --locator JN58") + ".</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
@@ -618,6 +626,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage12_satstatus.md"), "satellite status: signal, operators (NAVCEN, GSC), info file"],
         [c("stage13_motion_bands.md"), "fixed antenna and second band: two guard checks from a real attack"],
         [c("stage14_e5b.md"), "E5b band: Galileo E5b (I/NAV), BeiDou B2b (B-CNAV3)"],
+        [c("stage15_l2c.md"), "GPS L2C (CM/CL codes, CNAV)"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],

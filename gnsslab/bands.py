@@ -67,7 +67,9 @@ class Band:
 # systems of the two bands with 10.23-Mchip/s codes (names as in AcqParams.system)
 L5_BAND = ("l5", "e5a", "b2a")            # 1176.45 MHz, stage 10
 E5B_BAND = ("e5b", "b2b")                 # 1207.14 MHz, stage 14
+L2_BAND = ("l2c",)                        # 1227.60 MHz, stage 15 (1.023 Mchip/s)
 FAST_CODES = L5_BAND + E5B_BAND
+OWN_BANDS = FAST_CODES + L2_BAND          # modern signals in a band of their own
 
 G2_BASE, G2_STEP = 1246e6, 437.5e3       # GLONASS L2OF: 1246 MHz + k · 437.5 kHz
 
@@ -96,8 +98,8 @@ BANDS: Dict[str, Band] = {b.name: b for b in (
         Signal("BeiDou B2I", 1207.14e6, 2.046e6, "planned", "BeiDou-2, D1/D2"),
     ), "gnsslab pos FILE --system e5b+b2b"),
     Band("l2", "GPS L2C", 1227.6e6, 4e6, None, (
-        Signal("GPS L2C", 1227.6e6, 1.023e6, "planned", "CM + CL time-multiplexed, CNAV"),
-    )),
+        Signal("GPS L2C", 1227.6e6, 1.023e6, "done", "stage 15: CM + CL chip by chip, CNAV"),
+    ), "gnsslab pos FILE --system l2c"),
     Band("g2", "GLONASS L2OF (G2)", G2_BASE - G2_STEP / 2, 10e6, 9e6, (
         Signal("GLONASS L2OF", G2_BASE, 0.511e6, "planned", "FDMA k = −7 … +6, 437.5 kHz"),
     )),

@@ -41,7 +41,7 @@ is the actual satellite Doppler (realistically about ±5 kHz).
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
@@ -116,9 +116,12 @@ class AcqParams:
         if self.system == "b2b":
             from . import b2b
             return b2b
+        if self.system == "l2c":
+            from . import l2c
+            return l2c
         if self.system != "gps":
             raise ValueError(f"unknown system {self.system!r} "
-                             "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b)")
+                             "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, l2c)")
         return None
 
     @property
@@ -501,7 +504,8 @@ def check_plausibility(res: AcqResult, offset_hz: Optional[float] = None,
             delta = weak.doppler - strong.doppler
             grid = 1000.0 / p.period_ms          # spectral lines of the code period
             near = abs(delta - grid * round(delta / grid)) <= p.doppler_step
-            if near and strong.peak > 100 * weak.peak:
+            # (L2 CM: 50-Hz lines say nothing, and its 10 230 chips suppress others by 40 dB)
+            if near and p.system != "l2c" and strong.peak > 100 * weak.peak:
                 weak.plausible = False
                 weak.note = f"possible cross-correlation with PRN {strong.prn}"
                 break
@@ -524,6 +528,10 @@ def acquire(iq: np.ndarray, par: AcqParams, start_sample: int = 0,
     offset_hz, offset_prior: known receiver frequency offset or start value
     (see check_plausibility)."""
     t0 = time.time()
+    if par.system == "l2c" and par.fs != par._module().FS_SEARCH:
+        return _at_search_rate(
+            lambda x, p: acquire(x, p, start_sample, surface_prns, offset_hz, offset_source,
+                                 offset_prior), iq, par)
     dopplers = par.dopplers()
     prns = list(par.prns)
     raw = correlate_for(iq, par, prns, dopplers, surface_prns=surface_prns)
@@ -538,6 +546,19 @@ def acquire(iq: np.ndarray, par: AcqParams, start_sample: int = 0,
         aligned_doppler(res, iq[:par.ms * samples_per_ms(par.fs)])
     check_plausibility(res, offset_hz, offset_source, offset_prior)
     res.compute_time = time.time() - t0
+    return res
+
+
+def _at_search_rate(search, iq: np.ndarray, par: AcqParams) -> AcqResult:
+    """L2C: blocks of 20 ms at the full rate would cost a multiple; the signal is
+    only 2 MHz wide. Search at the lower rate, code phases in samples of iq."""
+    m = par._module()
+    t0 = time.time()
+    x = m.resample(iq[:int(round(par.ms * par.fs / 1000))], par.fs)
+    res = search(x, replace(par, fs=m.FS_SEARCH))
+    for k in res.channels:
+        k.code_phase_samples *= par.fs / m.FS_SEARCH
+    res.params, res.compute_time = par, time.time() - t0
     return res
 
 
@@ -590,6 +611,18 @@ def refine(res: AcqResult, iq: np.ndarray, ms: int) -> List[int]:
     rest = [k.prn for k in res.channels if not k.ok]
     if not rest:
         return []
+    if p.system == "l2c" and p.fs != p._module().FS_SEARCH:
+        m = p._module()
+        x = m.resample(iq[:int(round(ms * p.fs / 1000))], p.fs)
+        res.params = replace(p, fs=m.FS_SEARCH)
+        try:
+            new = refine(res, x, ms)
+        finally:
+            res.params = p
+        for k in res.channels:
+            if k.prn in new:
+                k.code_phase_samples *= p.fs / m.FS_SEARCH
+        return new
     par2 = AcqParams(fs=p.fs, ms=ms, doppler_max=p.max_sat_doppler,
                      doppler_step=p.doppler_step, doppler_center=res.offset_hz,
                      threshold=p.threshold, z_threshold=p.z_threshold,

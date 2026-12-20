@@ -10,7 +10,8 @@ A GNSS receiver in Python (GPS L1 C/A; since stage 6B Galileo E1, since stage 7 
 since stage 9 GLONASS L1OF on its own band, since stage 10 the L5 band with GPS L5,
 Galileo E5a and BeiDou B2a; since stage 11 the aircraft in the region as GNSS
 observers for the guard, since stage 12 the satellite status of signal and operators,
-since stage 13 guard checks for a fixed antenna and against a second band),
+since stage 13 guard checks for a fixed antenna and against a second band, since
+stage 14 Galileo E5b and BeiDou B2b, since stage 15 GPS L2C),
 built step by step, that processes IQ data
 from a **HackRF One** – from the satellite search to your own position.
 It is a learning project: every stage can be followed, visualised and tested
@@ -20,7 +21,7 @@ automatically with synthetic data (see [Inspiration](#inspiration)).
 > Generated GPS signals must never be transmitted.
 
 **Manual:** [docs/GNSS-Lab-Manual.pdf](docs/GNSS-Lab-Manual.pdf) – user manual
-(PDF, 22 pages) with installation, quick start, all tabs of the user interface
+(PDF, 23 pages) with installation, quick start, all tabs of the user interface
 with screenshots, command line reference, live operation, guard, OSNMA, EGNOS and
 troubleshooting.
 
@@ -61,13 +62,14 @@ channels:
 | 12 | Satellite status: health of every satellite from its own message (GPS, Galileo HS/DVS, BeiDou) and the almanac, written live every minute to an info file (satstatus.json and .txt); opt-in the status pages of the operators – NAVCEN (GPS, latest NANU with its outage window) and GSC (Galileo, status and NAGU) – at most once an hour; a satellite healthy in its signal but not usable for its operator is a spoofing hint for the guard (check *Operator status*, suspicious at most). BeiDou: signal only | done | `gnsslab satstatus`, `live --satstatus-online` → [docs](docs/stage12_satstatus.md) |
 | 13 | Fixed antenna and second band: two guard checks found with a real spoofing attack (FGI-SpoofRepo, TG_SFMC) – a fixed antenna (setting, `--stationary`) must not move away from its anchor (30/60 m) or drift (0.5/1.5 m/s); positions of a second band of the same antenna (`gnsslab pos --json` of the L5 recording, `guard --second-band`) must agree (20/50 m) – a spoofer of L1/E1 alone moves only one band | done | `live --stationary`, `guard --second-band` → [docs](docs/stage13_motion_bands.md) |
 | 14 | E5b band (1207.14 MHz): Galileo E5b (E5b codes, CS4, I/NAV) and BeiDou B2b (BDS-SIS-ICD-B2b-1.0: Gold codes, B-CNAV3 with LDPC(162,81)) – position of each system alone or both from one band recording, also live (10 MS/s), in the gap search and in the user interface. Position from real signals with 4 + 4 satellites (19 December 2026); PPP-B2b not included | done | `gnsslab record --band e5b`, `--system e5b+b2b` → [docs](docs/stage14_e5b.md) |
+| 15 | GPS L2C (1227.60 MHz, IS-GPS-200): CM and CL codes, tracking on the CL pilot, CNAV at 25 bit/s, position from a 4 MS/s recording, also live, in the gap search and in the user interface; after a data gap the CL code gives the time back at once. **Tested with synthetic signals only so far** | done, real signals open | `gnsslab record --band l2`, `--system l2c` → [docs](docs/stage15_l2c.md) |
 
 Planned and possible extensions:
 
 | Item | Content | Status |
 |---|---|---|
 | – | GLONASS position from real signals: the first recording (through a window) decoded three satellites without bit errors; a position needs a fourth – recording outdoors. | open |
-| – | Other bands: GPS L2C, Galileo E6, BeiDou B2I/B3I, GLONASS G2 (L5 band: stage 10, E5b band: stage 14). Recording plans exist (`gnsslab bands`, `record --band`); the L5 and E5b bands are processed, the others not yet. The HackRF tunes to them, but only one band at a time, and the antenna used here covers only 1561–1602 MHz (GLONASS channels +1 … +6 lie just above) – a multi-band antenna would be needed. Benefit: dual-frequency, ionosphere-free positions. | open, needs hardware |
+| – | Other bands: Galileo E6, BeiDou B2I/B3I, GLONASS G2 (L5 band: stage 10, E5b band: stage 14, GPS L2C: stage 15). Recording plans exist (`gnsslab bands`, `record --band`); the L5, E5b and L2 bands are processed, the others not yet. The HackRF tunes to them, but only one band at a time, and the antenna used here covers only 1561–1602 MHz (GLONASS channels +1 … +6 lie just above) – a multi-band antenna would be needed. Benefit: dual-frequency, ionosphere-free positions. | open, needs hardware |
 | – | Second HackRF: two bands at the same time (e.g. L1 + B1I wideband and GLONASS, or L1 and L5 with a multi-band antenna and a splitter). The clocks would be coupled (CLKOUT → CLKIN, 10 MHz) and the start triggered in hardware, so that both streams share one time base. | hardware on hand, not yet used |
 | – | Multi-band antenna, e.g. SparkFun SPK6618H (survey antenna, 1150–1300 and 1520–1610 MHz: GPS L1/L2/L5, GLONASS G1/G2, Galileo E1/E5a/E5b/E6, BeiDou B1/B2/B3; LNA 38 dB, noise figure ≤ 1.8 dB, 3–5.5 V ≤ 48 mA – within the HackRF bias tee, but only just; TNC connector, 5/8" thread). It would cover all GLONASS G1 channels and the other bands; Gains that fit at a window: LNA 32 dB on L1 and GLONASS, 24 dB on the L5 band. Dual-frequency positions also need the second HackRF. | on hand since 17 December 2026; L1, the L5 band and GLONASS recorded |
 | – | Own ADS-B reception at 1090 MHz: decode the aircraft's own NIC/NACp with the HackRF as a local, independent jamming and spoofing indicator for the guard (complements the online aircraft data). Hardware on hand: a second HackRF, a Nooelec SAWbird+ ADS-B (1090 MHz filter and LNA) and a 1090 MHz antenna. | on the wish list |
@@ -173,7 +175,7 @@ centre and filter for one of them:
 | `glonass` | 1601.71875 MHz | 10 MS/s | GLONASS L1OF | processed |
 | `l5` | 1176.45 MHz | 20 MS/s | GPS L5, Galileo E5a, BeiDou B2a (all processed, stage 10) | processed |
 | `e5b` | 1207.14 MHz | 20 MS/s | Galileo E5b, BeiDou B2b (processed, stage 14); BeiDou B2I (record only) | processed |
-| `l2` | 1227.6 MHz | 4 MS/s | GPS L2C | record only |
+| `l2` | 1227.6 MHz | 4 MS/s | GPS L2C (stage 15) | processed |
 | `g2` | 1245.78 MHz | 10 MS/s | GLONASS L2OF | record only |
 | `b3` | 1268.52 MHz | 20 MS/s | BeiDou B3I | record only |
 | `e6` | 1278.75 MHz | 12 MS/s | Galileo E6 (HAS) | record only |
@@ -277,13 +279,15 @@ gnsslab/
                    GLONASS time, Runge-Kutta orbit in PZ-90.02, encoder for tests
   l5.py            stage 10: GPS L5 codes (XA/XB), NH10/NH20, band constants
   l5tracking.py    stage 10: L5 tracking of I5 (GPS channel, symbol start from the NH10 pattern)
-  cnav.py          stage 10: CNAV (Viterbi, CRC-24Q, types 10/11/30), orbit, clock, encoder
+  cnav.py          stages 10, 15: CNAV of L5 and L2C (Viterbi, CRC-24Q, types 10/11/30), orbit, clock, encoder
   e5a.py           stage 10: Galileo E5a codes (14-stage registers), CS20/CS100 secondary codes
   e5atracking.py   stage 10: E5a tracking of E5a-I (symbol start from the CS20 pattern)
   fnav.py          stage 10: F/NAV pages (sync, interleaver, Viterbi, CRC), ephemeris, encoder
   b2a.py           stage 10: BeiDou B2a codes (13-stage Gold codes), 00010 and Weil secondary codes
   b2atracking.py   stage 10: B2a tracking of B2a_data (symbol start from the 00010 pattern)
   bcnav2.py        stage 10: B-CNAV2 frames (preamble, LDPC(96,48), CRC), message types, encoder
+  l2c.py           stage 15: GPS L2C codes (CM, CL), search settings
+  l2ctracking.py   stage 15: L2C tracking (data on CM, pilot CL)
   radar.py         radar view: deviation from an exact position, fading cloud
   adsb.py          stage 11: online ADS-B data of aircraft (NIC/NACp) as guard source
   satstatus.py     stage 12: satellite status from the signal and the operators (NAVCEN, GSC)
@@ -291,7 +295,7 @@ gnsslab/
   spaceweather.py  stage 8: space weather files (NOAA SWPC, GFZ), scales, conditions
   ionomon.py       stage 8: S4, ΔTEC/ROTI from code minus carrier, B1C/B1I carrier pair
   nequick.py       Galileo ionosphere model NeQuick G (port of the EU JRC reference, EUPL v1.2)
-  gaps.py          dropped samples (hackrf_transfer overruns) on L1, L5 band, GLONASS: find, size, fill
+  gaps.py          dropped samples (hackrf_transfer overruns) on L1, L2C, L5 band, E5b band, GLONASS: find, size, fill
   osnma.py         stage 6B: OSNMA – TESLA keys, tags, DSM-KROOT/PKR, ECDSA P-256
   sbas.py          stage 6D: EGNOS/SBAS – tracking (2 ms symbols), Viterbi, messages, corrections
   plots.py         plots for the command line (matplotlib)

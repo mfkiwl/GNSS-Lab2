@@ -1,7 +1,7 @@
 # Test status of all bands and modes
 
 What was tested for each signal, in each mode, and with which signals. As
-of 19 December 2026 (stage 14). Receive only: test signals are only ever
+of 20 December 2026 (stage 15). Receive only: test signals are only ever
 written to files, never transmitted.
 
 **Modes:**
@@ -38,7 +38,7 @@ written to files, never transmitted.
 | e5b (1207.14 MHz, 10/20 MS/s) | Galileo E5b (I/NAV) | ✅ | 🧪 | ✅ | 🧪 | own recording at a window (19 Dec 2026, SPK6618H): 5 satellites, 30–40 dB-Hz, 4 ephemerides; position with 4 B2b, residuals 0.5 m. Live with the HackRF (10 min): 4 E5b and 3 B2b, 502 positions, no gap, first position after 98 s |
 | e5b | BeiDou B2b (B-CNAV3) | ✅ | 🧪 | ✅ | 🧪 | same recording: 5 satellites, 32–44 dB-Hz, 4 ephemerides; below 35 dB-Hz many frames are lost |
 | e5b | BeiDou B2I | – | – | – | – | band plan only |
-| l2 (1227.60 MHz) | GPS L2C | – | – | – | – | band plan only |
+| l2 (1227.60 MHz, 4 MS/s) | GPS L2C (CNAV) | 🧪 | 🧪 | ⏳ | 🧪 | none yet. Synthetic: 6 satellites, position within a few metres, a cut of 5.5 ms bridged in 1 s (stage 15) |
 | g2 (1245.78 MHz) | GLONASS L2OF | – | – | – | – | band plan only |
 | b3 (1268.52 MHz) | BeiDou B3I | – | – | – | – | band plan only |
 | e6 (1278.75 MHz) | Galileo E6 (HAS) | – | – | – | – | band plan only |
@@ -113,6 +113,9 @@ recordings work too.
   SPK6618H (18 December 2026).
 * **L5 band:** GPS L5, E5a and B2a are followed on their pilots like E5b (20 December
   2026, checked with the recording; not yet live).
+* **GPS L2C (stage 15):** built and tested with synthetic signals only. A real
+  recording and a live run with the HackRF are still to come; the stage counts
+  as verified only after them.
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
   (19 December 2026). First position now after 27 s (L5 band: 58 s).
   Weak B2b satellites (34 dB-Hz) now give nearly every

@@ -8,7 +8,7 @@ added here when they are used.
 
 | Source | Used for | Where |
 |---|---|---|
-| **IS-GPS-200**, Navstar GPS Space Segment / Navigation User Interfaces | C/A codes (G1/G2 taps), LNAV message (subframes, parity, TOW, week), ephemeris and clock model (table 20-IV), almanac (table 20-VI), Klobuchar ionosphere model (20.3.3.5.2.5), UTC parameters | `cacode.py`, `navigation.py`, `position.py`, `almanac.py`; [stage 1](stage1_acquisition.md), [3](stage3_navigation.md), [4](stage4_position.md) |
+| **IS-GPS-200**, Navstar GPS Space Segment / Navigation User Interfaces | C/A codes (G1/G2 taps), LNAV message (subframes, parity, TOW, week), ephemeris and clock model (table 20-IV), almanac (table 20-VI), Klobuchar ionosphere model (20.3.3.5.2.5), UTC parameters; L2C: CM/CL codes (3.2.1.4, 3.2.1.5, table 3-IIa), CNAV at 25 bit/s | `cacode.py`, `navigation.py`, `position.py`, `almanac.py`; [stage 1](stage1_acquisition.md), [3](stage3_navigation.md), [4](stage4_position.md), [15](stage15_l2c.md) |
 | **Galileo OS SIS ICD**, European GNSS (Galileo) Open Service Signal-In-Space Interface Control Document | E1-B/C memory codes (annex C), BOC(1,1), I/NAV pages, field layout and scale factors (section 4.3), convolutional code, interleaver, CRC-24Q, almanac (words 7–10), GST−GPS offset (GGTO) | `galileo.py`, `inav.py`, `almanac.py`; [stage 6B](stage6_galileo.md) |
 | **Galileo OS SIS ICD, issue 2.1**, November 2023, [gsc-europa.eu](https://www.gsc-europa.eu/electronic-library/programme-reference-documents) | E5a-I/Q primary codes (tables 15–17), secondary codes CS20 and CS100n (tables 20–22), F/NAV page and frame layout (tables 26–34), FEC example (annex D.1), single-frequency BGD correction (equation 18) | `e5a.py`, `e5atracking.py`, `fnav.py`; [stage 10](stage10_l5.md) |
 | **Galileo OS SIS ICD, issue 2.3**, December 2026, [gsc-europa.eu](https://www.gsc-europa.eu/electronic-library/programme-reference-documents) | E5b-I/Q primary codes (tables 16, 19, 20), secondary codes CS4 and CS100, I/NAV on E5b-I (page timing, reserved fields), BGD(E1,E5b) | `e5b.py`, `inav.py`; [stage 14](stage14_e5b.md) |
@@ -42,6 +42,7 @@ added here when they are used.
 | ICAO, [SBAS Authentication SARPs (draft)](https://www.icao.int/sites/default/files/airnavigation/CNS/Draft-SARPs.pdf) | Official ICAO draft amendment of Annex 10 App. B. Meaning of I_fc (table B-92 note 4: precision approach time-out, broadcast interval I_fc/2); data time-outs (table B-94). No field details for types 12 and 27, no type 27 region geometry, no rows of table B-95 |
 | R. Hatch, *The synergism of GPS code and carrier measurements*, 3rd International Geodetic Symposium on Satellite Doppler Positioning, 1982 | Carrier smoothing of the pseudoranges (Hatch filter), [stage 6C](stage6_accuracy.md) |
 | Maidenhead locator system (IARU) | Locator from position and back, plausibility check |
+| PocketSDR (T. Takasu) and GNSS-SDR (CTTC), open source receivers | Initial register states of the L2 CM and CL codes of PRN 1–32 (IS-GPS-200, table 3-IIa), compared with each other for CM; `l2c.py`, [stage 15](stage15_l2c.md) |
 
 ## Online data
 

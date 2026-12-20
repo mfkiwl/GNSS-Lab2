@@ -66,6 +66,12 @@ def _band(band):
         sats = [("e5b", 1, 1500.0, 44), ("e5b", 21, -2100.0, 43), ("b2b", 26, 900.0, 44),
                 ("b2b", 25, -700.0, 44)]
         fc = 1207.14e6
+    elif band == "l2c":
+        sats = [("l2c", 5, 1500.0, 41), ("l2c", 7, -2100.0, 43), ("l2c", 12, 900.0, 42),
+                ("l2c", 29, -700.0, 44)]
+        return sg.Scenario(fs=4e6, ppm=0.3, seed=4, fc=1227.6e6, sats=[
+            sg.SatSignal(prn=p, system=s, doppler=d, cn0=c, seed=i, code_phase=2300.3 * (i + 1))
+            for i, (s, p, d, c) in enumerate(sats)])
     else:
         sats = [("glonass", 5, 2600.0, 40), ("glonass", 7, -800.0, 44),
                 ("glonass", 8, -3400.0, 44), ("glonass", 12, 400.0, 42)]
@@ -92,9 +98,21 @@ def test_gap_in_the_bands_of_their_own(tmp_path, band, missing):
     assert g.whole_ms == missing // 10000 and g.bit_votes >= 2
 
 
+def test_gap_on_l2c(tmp_path):
+    """CM is 20 ms long: the moment is found to some 20 ms, the length modulo 20 ms."""
+    p = str(tmp_path / "b.bin")
+    sz = _band("l2c")
+    cut = _recording(p, 2.6, 22000, dur=5.2, sz=sz)                # 5.5 ms
+    r = gaps.find_gaps(p, fs=sz.fs, band="l2c", fc=sz.fc)
+    assert len(r.prns) == 4 and len(r.gaps) == 1, (r.prns, r.gaps, r.notes)
+    assert abs(r.gaps[0].sample - cut) <= 2 * 80000
+    assert r.gaps[0].missing == pytest.approx(22000, abs=3.0)
+
+
 def test_band_from_the_centre_frequency():
     assert gaps.band_of(1176.45e6) == "l5"
     assert gaps.band_of(1207.14e6) == "e5b"
+    assert gaps.band_of(1227.6e6) == "l2c"
     assert gaps.band_of(1601.71875e6) == "glonass"
     assert gaps.band_of(1575.42e6) == gaps.band_of(None) == "gps"
     with pytest.raises(ValueError):

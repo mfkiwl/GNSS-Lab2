@@ -477,7 +477,7 @@ def clock_correction(eph: dict, t: float, with_tgd: bool = True) -> float:
     if eph.get("system") == "glonass":                # stage 9: −τn + γn·(t − tb)
         from . import gnav
         return gnav.clock_correction(eph, t)
-    if eph.get("system") == "l5":                     # stage 10: CNAV, −T_GD + ISC_L5I5
+    if eph.get("system") in ("l5", "l2c"):            # CNAV: −T_GD + ISC_L5I5 or ISC_L2C
         from . import cnav
         return cnav.clock_correction(eph, t, with_tgd)
     dt = _time_diff(t, eph["toc"])

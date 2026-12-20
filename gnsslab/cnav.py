@@ -1,4 +1,4 @@
-"""Stage 10: GPS CNAV on L5 – messages, ephemeris, clock, encoder.
+"""Stages 10 and 15: GPS CNAV on L5 and L2C – messages, ephemeris, clock, encoder.
 
 Source: IS-GPS-705J, section 20.3 (the same CNAV as on L2C).
 
@@ -24,6 +24,11 @@ all types 30–37. Orbit: table 20-II (semi-major axis A_REF + ΔA with its
 rate, Δn₀ with its rate, Ω̇ relative to Ω̇_REF).
 
 L5-I5 user (20.3.3.3.1.2.1): Δt_SV,L5I5 = Δt_SV − T_GD + ISC_L5I5.
+
+L2C (IS-GPS-200, 30.3) carries the same messages at half the rate: 25 bit/s,
+50 symbols/s, 12 s per message. The TOW count keeps its unit of 6 s and gives
+the start of the next message; the first symbol starts at a 12-s epoch.
+Clock: Δt_SV − T_GD + ISC_L2C; health: the L2 bit of type 10.
 """
 
 from __future__ import annotations
@@ -39,7 +44,10 @@ from .sbas import conv_encode, viterbi_stream
 
 PREAMBLE = (1, 0, 0, 0, 1, 0, 1, 1)
 MSG_BITS = 300
-MSG_S = 6.0
+MSG_S = 6.0                                # on L5
+TOW_S = 6.0                                # unit of the TOW count, on L5 and L2C
+MESSAGE_S = {"l5": 6.0, "l2c": 12.0}
+SYMBOL_PERIODS = {"l5": 10, "l2c": 20}     # 1-ms code periods per symbol
 WEEK_S = 604800.0
 
 MU = 3.986005e14
@@ -129,11 +137,12 @@ class Message:
     bits: np.ndarray
     mt: int
     tow: int                        # TOW count (time of the next message / 6 s)
+    duration: float = MSG_S
 
     @property
     def t_start(self) -> float:
         """GPS second of week at the first symbol of the message."""
-        return (self.tow * MSG_S - MSG_S) % WEEK_S
+        return (self.tow * TOW_S - self.duration) % WEEK_S
 
 
 @dataclass
@@ -167,7 +176,7 @@ class CnavChannel:
         return {"period": m.period, "tow_s": m.t_start, "sample": m.sample, "week": self.week}
 
     def as_dict(self) -> dict:
-        return {"prn": self.prn, "system": "l5", "symbols": self.symbols,
+        return {"prn": self.prn, "system": self.system, "symbols": self.symbols,
                 "messages": [{"period": m.period, "type": m.mt, "tow": m.tow}
                              for m in self.messages],
                 "counts": self.counts(), "week": self.week, "time_mark": self.time_mark(),
@@ -176,7 +185,7 @@ class CnavChannel:
 
 
 def soft_symbols(track) -> Tuple[np.ndarray, np.ndarray]:
-    """10-ms soft symbols (sum of the prompt I over a symbol, NH already wiped)
+    """Soft symbols (L5: 10 ms, NH already wiped; L2C: 20 ms; sum of the prompt I)
     from the PLL part of a track, and the code period index of each."""
     from .tracking import MODE_PLL
     d = track.data
@@ -184,10 +193,11 @@ def soft_symbols(track) -> Tuple[np.ndarray, np.ndarray]:
     mode = np.asarray(d["mode"])
     if track.bit_boundary is None:
         return np.zeros(0), np.zeros(0, dtype=np.int64)
-    first = np.arange(track.bit_boundary, len(ip) - 9, 10)
-    ok = np.array([bool((mode[i:i + 10] == MODE_PLL).all()) for i in first], dtype=bool)
+    n = SYMBOL_PERIODS.get(track.system, 10)
+    first = np.arange(track.bit_boundary, len(ip) - n + 1, n)
+    ok = np.array([bool((mode[i:i + n] == MODE_PLL).all()) for i in first], dtype=bool)
     first = first[ok] if len(first) else first
-    sym = np.array([ip[i:i + 10].sum() for i in first])
+    sym = np.array([ip[i:i + n].sum() for i in first])
     good = np.isfinite(sym)
     return sym[good], first[good]
 
@@ -207,12 +217,13 @@ def find_messages(bits: np.ndarray) -> List[Tuple[int, bool]]:
 
 def decode_track(track) -> CnavChannel:
     soft, first = soft_symbols(track)
-    ch = CnavChannel(prn=track.prn, symbols=len(soft))
+    system = "l2c" if track.system == "l2c" else "l5"
+    ch = CnavChannel(prn=track.prn, symbols=len(soft), system=system)
     if len(soft) < 2 * MSG_BITS + 20:
-        ch.note = "too few symbols (a message takes 6 s)"
+        ch.note = f"too few symbols (a message takes {MESSAGE_S[system]:.0f} s)"
         return ch
     # symbols must be continuous for the Viterbi decoder: use the longest run
-    gaps = np.flatnonzero(np.diff(first) != 10)
+    gaps = np.flatnonzero(np.diff(first) != SYMBOL_PERIODS[system])
     edges = [0] + list(gaps + 1) + [len(first)]
     a, b = max(zip(edges[:-1], edges[1:]), key=lambda r: r[1] - r[0])
     soft, first = soft[a:b], first[a:b]
@@ -234,7 +245,8 @@ def decode_track(track) -> CnavChannel:
         sym = shift + 2 * i
         ch.messages.append(Message(symbol=sym, period=int(first[sym]) + k0,
                                    sample=float(samples[first[sym]]), bits=mb,
-                                   mt=_uint(mb, 15, 6), tow=_uint(mb, 21, 17)))
+                                   mt=_uint(mb, 15, 6), tow=_uint(mb, 21, 17),
+                                   duration=MESSAGE_S[system]))
     assemble(ch)
     if not ch.messages:
         ch.note = "no message with a valid CRC"
@@ -266,9 +278,10 @@ def assemble(ch: CnavChannel) -> None:
     else:
         eph = dict(e10, **e11)
         eph.update({k: clk[k] for k in ("toc", "af0", "af1", "af2", "ura_ned0")})
-        for k in ("tgd", "isc_l5i5", "isc_l5q5"):
+        for k in ("tgd", "isc_l2c", "isc_l5i5", "isc_l5q5"):
             eph[k] = (gd or {}).get(k, 0.0)
-        eph.update(system="l5", prn=ch.prn, health=e10["health_l5"],
+        eph.update(system=ch.system, prn=ch.prn,
+                   health=e10["health_l2" if ch.system == "l2c" else "health_l5"],
                    omega_dot=OMEGA_DOT_REF + e11["delta_omega_dot"])
         ch.ephemeris = eph
         if gd is None:
@@ -326,13 +339,13 @@ def satellite_position(eph: dict, t: float) -> np.ndarray:
 
 
 def clock_correction(eph: dict, t: float, with_tgd: bool = True) -> float:
-    """Δt_SV [s] of the L5-I5 signal, incl. the relativistic term."""
+    """Δt_SV [s] of the L5-I5 or L2C signal, incl. the relativistic term."""
     dt = _tk(t, eph["toc"])
     ek, ak = _anomaly(eph, t)
     d = eph["af0"] + eph["af1"] * dt + eph["af2"] * dt * dt \
         + F_REL * eph["e"] * math.sqrt(ak) * math.sin(ek)
     if with_tgd:
-        d += -eph["tgd"] + eph["isc_l5i5"]
+        d += -eph["tgd"] + eph["isc_l2c" if eph.get("system") == "l2c" else "isc_l5i5"]
     return d
 
 
@@ -358,7 +371,7 @@ def _raw_example(prn: int, toe: float, week: int) -> dict:
             "idot": e["idot"], "cis": e["cis"], "cic": e["cic"], "crs": e["crs"],
             "crc": e["crc"], "cus": e["cus"], "cuc": e["cuc"], "toc": toe, "ura_ned0": 0,
             "ura_ned1": 0, "ura_ned2": 0, "af0": e["af0"], "af1": e["af1"], "af2": 0.0,
-            "tgd": e["tgd"], "isc_l1ca": 0.0, "isc_l2c": 0.0, "isc_l5i5": 2e-9,
+            "tgd": e["tgd"], "isc_l1ca": 0.0, "isc_l2c": 1.5e-9, "isc_l5i5": 2e-9,
             "isc_l5q5": 2.5e-9, "wn_op": week % 256, **_iono_example()}
 
 
@@ -381,7 +394,7 @@ def message_bits(mt: int, prn: int, tow_count: int, values: dict) -> np.ndarray:
     return b
 
 
-def example_ephemeris(prn: int, toe: float, week: int) -> dict:
+def example_ephemeris(prn: int, toe: float, week: int, system: str = "l5") -> dict:
     """The example orbit as a receiver decodes it (quantised by the fields)."""
     v = _raw_example(prn, toe, week)
     e10 = read_fields(message_bits(10, prn, 1, v), 10)
@@ -389,28 +402,29 @@ def example_ephemeris(prn: int, toe: float, week: int) -> dict:
     c = read_fields(message_bits(30, prn, 1, v), 30)
     eph = dict(e10, **e11)
     eph.update({k: c[k] for k in ("toc", "af0", "af1", "af2", "ura_ned0", "tgd",
-                                  "isc_l5i5", "isc_l5q5")})
-    eph.update(system="l5", prn=prn, health=0, omega_dot=OMEGA_DOT_REF + e11["delta_omega_dot"])
+                                  "isc_l2c", "isc_l5i5", "isc_l5q5")})
+    eph.update(system=system, prn=prn, health=0, omega_dot=OMEGA_DOT_REF + e11["delta_omega_dot"])
     return eph
 
 
-def encode_symbols(prn: int, week: int, sow_start: float, n_symbols: int
-                   ) -> Tuple[np.ndarray, int]:
-    """±1 symbols (100/s, logic 0 → +1) from the message that contains GPS time
+def encode_symbols(prn: int, week: int, sow_start: float, n_symbols: int,
+                   system: str = "l5") -> Tuple[np.ndarray, int]:
+    """±1 symbols (L5: 100/s, L2C: 50/s; logic 0 → +1) from the message that contains GPS time
     sow_start. Returns (symbols, lead_ms): how long that message had already
     been running at sow_start. The encoder runs one message ahead, so that
     its registers hold the end of the previous message (continuous FEC)."""
     from .navigation import toe_for
-    t0 = math.floor(sow_start / MSG_S) * MSG_S
+    dur = MESSAGE_S[system]
+    t0 = math.floor(sow_start / dur) * dur
     lead = int(round((sow_start - t0) * 1000))
     v = _raw_example(prn, toe_for(t0), week)
     bits = []
-    t = t0 - MSG_S
-    need = (n_symbols + lead // 10) // 2 + MSG_BITS + 10
+    t = t0 - dur
+    need = (n_symbols + lead // SYMBOL_PERIODS[system]) // 2 + MSG_BITS + 10
     while len(bits) < need + MSG_BITS:
-        idx = int(round(t / MSG_S))
+        idx = int(round(t / dur))
         mt = SCHEDULE[idx % len(SCHEDULE)]
-        bits.extend(message_bits(mt, prn, int(((t + MSG_S) % WEEK_S) // MSG_S), v))
-        t += MSG_S
+        bits.extend(message_bits(mt, prn, int(((t + dur) % WEEK_S) // TOW_S), v))
+        t += dur
     sym = conv_encode(np.array(bits, dtype=np.uint8))[2 * MSG_BITS:]   # drop the lead-in
     return (1.0 - 2.0 * sym).astype(np.float32), lead

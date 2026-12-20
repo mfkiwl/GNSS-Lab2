@@ -95,8 +95,9 @@ ORBITS = {
                ("BeiDou IGSO/GEO orbit", 42_162.2e3, 500e3, 0.0, 0.05)),
 }
 
-# signals of the L5 and E5b bands: the orbits of their system
-ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "e5b": "galileo", "b2b": "beidou"}
+# signals of the L5, E5b and L2 bands: the orbits of their system
+ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "e5b": "galileo", "b2b": "beidou",
+                "l2c": "gps"}
 
 
 def semi_major_axis(eph: dict) -> Optional[float]:

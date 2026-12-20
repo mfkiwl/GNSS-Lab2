@@ -56,6 +56,9 @@ def _lam(eph_or_sat) -> float:
         if eph_or_sat.get("system") == "glonass":              # FDMA: per channel
             from .glonass import carrier
             return C / carrier(eph_or_sat["prn"])
+        if eph_or_sat.get("system") == "l2c":
+            from .l2c import F_L2
+            return C / F_L2
         if eph_or_sat.get("system") in ("e5b", "b2b"):
             from .e5b import F_E5B
             return C / F_E5B

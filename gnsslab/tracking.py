@@ -141,6 +141,8 @@ class Track:
             return label(self.prn)
         if self.system == "l5":
             return f"G{self.prn:02d} L5"
+        if self.system == "l2c":
+            return f"G{self.prn:02d} L2C"
         if self.system == "e5a":
             return f"E{self.prn:02d} E5a"
         if self.system == "b2a":
@@ -259,17 +261,33 @@ def pilot_sync(p: np.ndarray, first: int, sec: np.ndarray, symbol: int, coh: int
     frequency; it takes the wandering of the noisy loop out again.
     Returns (start relative to the symbol start, sign against the NCO at the end,
     frequency [Hz] against that constant one) or None."""
-    total = float(np.sum(np.abs(p) ** 2))
-    if total <= 0:
-        return None
     k = first + np.arange(p.size)
-    t = np.arange(p.size) * 1e-3
-    q = p if nco is None else p * np.exp(2j * np.pi * nco)
     shifts = np.arange(0, sec.size, symbol)
-    wiped = q * sec[(k[None, :] - shifts[:, None]) % sec.size]           # [shift, ms]
+    found = _best_row(p * sec[(k[None, :] - shifts[:, None]) % sec.size], coh, nco, around)
+    return None if found is None else (int(shifts[found[0]]),) + found[1:]
+
+
+def pilot_position(p: np.ndarray, symbol: int, coh: int, nco: Optional[np.ndarray] = None,
+                   around=(0.0,)) -> Optional[tuple]:
+    """The same for a long pilot code without a secondary code (L2 CL): p holds the
+    1-ms prompts [ms, position], position j being the pilot advanced by j symbols.
+    The start returned is therefore −j symbols."""
+    found = _best_row(p.T, coh, nco, around)
+    return None if found is None else (-symbol * found[0],) + found[1:]
+
+
+def _best_row(wiped: np.ndarray, coh: int, nco: Optional[np.ndarray], around) -> Optional[tuple]:
+    """(row, sign at the end, frequency) of the row [row, ms] that holds a steady carrier."""
+    raw = wiped
+    total = np.sum(np.abs(raw) ** 2, axis=1)
+    if not np.all(total > 0):
+        return None
+    if nco is not None:
+        wiped = raw * np.exp(2j * np.pi * nco)
+    n_rows, t = len(raw), np.arange(raw.shape[1]) * 1e-3
     best = (0.0, 0, 0.0)
     for f in (c + d for c in around for d in PILOT_SYNC_HZ):
-        s = (wiped * np.exp(-2j * np.pi * f * t)).reshape(shifts.size, -1, coh).sum(axis=2)
+        s = (wiped * np.exp(-2j * np.pi * f * t)).reshape(n_rows, -1, coh).sum(axis=2)
         m = np.sum(np.abs(s) ** 2, axis=1) / total
         j = int(np.argmax(m))
         best = max(best, (float(m[j]), j, f))
@@ -277,9 +295,8 @@ def pilot_sync(p: np.ndarray, first: int, sec: np.ndarray, symbol: int, coh: int
         return None
     grid = best[2] + np.arange(-15.0, 15.25, 0.5)
     df = float(grid[np.argmax(np.abs(np.exp(-2j * np.pi * np.outer(grid, t)) @ wiped[best[1]]))])
-    start = int(shifts[best[1]])
-    last = (p * sec[(k - start) % sec.size])[-coh:].sum()
-    return start, 1.0 if last.real >= 0 else -1.0, df
+    last = raw[best[1]][-coh:].sum()
+    return best[1], 1.0 if last.real >= 0 else -1.0, df
 
 
 def _against_constant(buf: List[tuple]) -> tuple:
@@ -334,6 +351,7 @@ class ChannelTracker:
                                              # (B1I: NH code), None = none
 
     PILOT_COH = 20                     # coherent integration with the pilot [ms]
+    PILOT_TURN = -1j                   # turns the pilot (+90° to the data) onto the I axis
 
     def _code(self, prn: int) -> np.ndarray:
         return ca_code(prn)
@@ -360,6 +378,7 @@ class ChannelTracker:
         self.pll_from: Optional[float] = None
         self.corrections = 0
         self.pilot_from: Optional[float] = None   # time since which the pilot is followed
+        self.pilot_start: Optional[int] = None    # code period at which the pilot begins, while followed
         self.compute_time = 0.0
         self._run = self._loop(source)
         next(self._run)
@@ -388,6 +407,14 @@ class ChannelTracker:
 
     def _boundary(self, hist: np.ndarray) -> Optional[int]:
         return bit_boundary_from_transitions(hist)
+
+    def _segments(self, prn: int) -> Optional[np.ndarray]:
+        """Codes longer than 1 ms: one row per ms [rows, CODE_LENGTH + 4] (L2C), else None."""
+        return None
+
+    def _pilot_segments(self, prn: int) -> Optional[np.ndarray]:
+        """The same for a pilot without a secondary code (L2 CL)."""
+        return None
 
     def _make_room(self) -> None:
         """Memory full: in window mode drop the oldest periods, otherwise grow."""
@@ -428,7 +455,9 @@ class ChannelTracker:
         margin = 2
         CODE_LEN, F_CHIP, F_L1 = self.CODE_LENGTH, self.CHIP_RATE, self.CARRIER
         sec = self.SECONDARY
-        code_ext = self._code(start.prn)[np.arange(-margin, CODE_LEN + margin) % CODE_LEN]
+        rows = self._segments(start.prn)              # L2C: another piece of the code every ms
+        code_ext = self._code(start.prn)[np.arange(-margin, CODE_LEN + margin) % CODE_LEN] \
+            if rows is None else rows[0]
         half = par.correlator_spacing / 2
         out = self.data
 
@@ -446,13 +475,19 @@ class ChannelTracker:
 
         # pilot (None: the loops work on the data component alone)
         pilot = self._pilot(start.prn) if par.pilot else None
+        q_rows = self._pilot_segments(start.prn) if par.pilot else None
+        if q_rows is not None:
+            pilot = (q_rows, None)
         begin_pilot = None                            # set when a search has found it
         q_start = None                                # code period at which its secondary starts
         q_buf: List[tuple] = []                       # (1-ms prompt, NCO phase) until then
         q_sign, q_weak = 1.0, 0
         q_blocks: List[tuple] = []                    # (sum, Σ|p|²) over PILOT_COH, newest last
         cq, sym = self.PILOT_COH, self.SYNC_PERIOD
-        if pilot is not None:
+        if q_rows is not None:
+            # every possible position of the pilot: rows[k mod 20] of [20, positions, slots]
+            q_all = q_rows.reshape(-1, sym, q_rows.shape[1]).swapaxes(0, 1)
+        elif pilot is not None:
             q_ext = pilot[0][np.arange(-margin, CODE_LEN + margin) % CODE_LEN]
             q_sec = np.asarray(pilot[1], dtype=np.float64)
         qp = 0j
@@ -495,14 +530,25 @@ class ChannelTracker:
             ph = rem_code + step * idx + margin
             ix_e, ix_p, ix_l = ((ph + half).astype(np.int64), ph.astype(np.int64),
                                 (ph - half).astype(np.int64))
+            if rows is not None:
+                code_ext = rows[k % len(rows)]
             e = complex(bb @ code_ext[ix_e])
             p = complex(bb @ code_ext[ix_p])
             l_ = complex(bb @ code_ext[ix_l])
             if pilot is not None:                             # turned by −90° onto the data
-                if q_start is None:
-                    qp = -1j * complex(bb @ q_ext[ix_p])
+                if q_start is None and q_rows is not None:
+                    slots = np.bincount(ix_p, bb.real, q_rows.shape[1]) \
+                        + 1j * np.bincount(ix_p, bb.imag, q_rows.shape[1])
+                    # all positions; after each symbol they have moved on by one
+                    qp = self.PILOT_TURN * np.roll(q_all[k % sym] @ slots, -(k // sym))
+                elif q_start is None:
+                    qp = self.PILOT_TURN * complex(bb @ q_ext[ix_p])
                 else:
-                    turn = -1j * q_sign * q_sec[(k - q_start) % q_sec.size]
+                    turn = self.PILOT_TURN * q_sign
+                    if q_rows is None:
+                        turn *= q_sec[(k - q_start) % q_sec.size]
+                    else:
+                        q_ext = q_rows[(k - q_start) % len(q_rows)]
                     qe, qp, ql = (turn * complex(bb @ q_ext[ix_e]), turn * complex(bb @ q_ext[ix_p]),
                                   turn * complex(bb @ q_ext[ix_l]))
             if sec is not None and bit_boundary is not None:
@@ -552,8 +598,9 @@ class ChannelTracker:
                     q_buf.append((qp, out["carrier_phase"][i] + 0.5 * dphi))
                     if len(q_buf) == PILOT_SYNC_MS:
                         z, nco, f_ref = _against_constant(q_buf)
-                        found = pilot_sync(z, k + 1 - len(q_buf), q_sec, 1, cq, nco,
-                                           (0.0, start.doppler - f_ref))
+                        around = (0.0, start.doppler - f_ref)
+                        found = pilot_sync(z, k + 1 - len(q_buf), q_sec, 1, cq, nco, around) \
+                            if q_rows is None else pilot_position(z, sym, cq, nco, around)
                         q_buf = []
                         if found is not None:
                             bit_boundary = self.bit_boundary = found[0] % sym
@@ -684,12 +731,14 @@ class ChannelTracker:
                     if len(q_buf) == PILOT_SYNC_MS:
                         z, nco, f_ref = _against_constant(q_buf)
                         found = pilot_sync(z, k + 1 - len(q_buf) - bit_boundary,
-                                           q_sec, sym, cq, nco)
+                                           q_sec, sym, cq, nco) \
+                            if q_rows is None else pilot_position(z, sym, cq, nco)
                         q_buf = []
                         if found is not None:
                             begin_pilot = bit_boundary + found[0]
             if begin_pilot is not None:               # from the next code period on
                 q_start, q_sign, begin_pilot = begin_pilot, found[1], None
+                self.pilot_start = q_start
                 vel = f_carrier = f_ref + found[2]
                 f_code = F_CHIP * (1 + vel / F_L1)
                 weak_ms = 0
@@ -738,6 +787,7 @@ class ChannelTracker:
                         # signal gone, or samples missing in the stream and the secondary
                         # code out of step: back to the data component, search it again
                         q_start, q_buf, acc_prev, n_acc = None, [], None, 0
+                        self.pilot_start = None
                         acc_d, fl_ms = 0j, 0
                 if weak_ms >= par.loss_duration * 1000 and t_run > par.settle_time:
                     self.status = f"lost after {t_run:.1f} s"
@@ -769,6 +819,9 @@ def track_channel(path: str, start: ChannelStart, par: TrackParams) -> Track:
     elif start.system == "l5":
         from .l5tracking import L5Tracker
         v = L5Tracker(reader, start, par, capacity=n_max)
+    elif start.system == "l2c":
+        from .l2ctracking import L2cTracker
+        v = L2cTracker(reader, start, par, capacity=n_max)
     elif start.system == "e5a":
         from .e5atracking import E5aTracker
         v = E5aTracker(reader, start, par, capacity=n_max)
@@ -859,7 +912,7 @@ def _key(system: str, prn: int) -> str:
         return f"bds{prn}"
     if system == "b1i":
         return f"b1i{prn}"
-    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "glonass", "sbas"):
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "glonass", "sbas"):
         return f"{system}_{prn}"              # two systems may have the same number
     return f"gal{prn}" if system == "galileo" else f"prn{prn}"
 

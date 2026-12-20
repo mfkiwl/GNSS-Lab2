@@ -1,8 +1,8 @@
 """GNSS-Lab – a GNSS software receiver, built up stage by stage.
 
 Signals: GPS L1 C/A, Galileo E1, BeiDou B1C and B1I, EGNOS (SBAS), GLONASS
-L1OF, in the L5 band GPS L5, Galileo E5a and BeiDou B2a, and in the E5b
-band Galileo E5b and BeiDou B2b.
+L1OF, in the L5 band GPS L5, Galileo E5a and BeiDou B2a, in the E5b band
+Galileo E5b and BeiDou B2b, and GPS L2C.
 
 Stages:
   1. Acquisition (satellite search)          -> gnsslab.acquisition
@@ -18,6 +18,7 @@ Stages:
   9. GLONASS L1OF                            -> gnsslab.glonass, gnsslab.gnav
   10. L5 band: GPS L5, Galileo E5a, BeiDou B2a -> gnsslab.l5/cnav, e5a/fnav, b2a/bcnav2
   14. E5b band: Galileo E5b, BeiDou B2b      -> gnsslab.e5b/inav, b2b/bcnav3
+  15. GPS L2C (1227.60 MHz)                  -> gnsslab.l2c, gnsslab.cnav
 
 Helper modules:
   gnsslab.constants  – physical and GPS constants
