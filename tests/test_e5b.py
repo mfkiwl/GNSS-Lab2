@@ -182,6 +182,71 @@ def test_search_tracking_messages_and_position(tmp_path):
     assert len(err) >= 20 and np.median(err) < 15, (len(err), np.median(err))
 
 
+def test_pilot_secondary_code_is_found():
+    rng = np.random.default_rng(2)
+    sec = e5b.secondary_q(12).astype(float)
+    noise = (rng.normal(size=200) + 1j * rng.normal(size=200)) / np.sqrt(2)
+    k = 60 + np.arange(200)                                       # 60 ms after a symbol start
+    for start, sign in ((36, 1.0), (92, -1.0)):
+        p = sign * np.sqrt(10 ** 2.8 / 1000) * sec[(k - start) % 100] + noise      # 28 dB-Hz
+        assert tk.pilot_sync(p, 60, sec, 4, 20)[:2] == (start, sign)
+        # 40 Hz off, the NCO wandering meanwhile
+        nco = 0.3 * np.sin(np.arange(200) / 15.0)
+        turned = p * np.exp(2j * np.pi * (0.04 * np.arange(200) - nco))
+        found = tk.pilot_sync(turned, 60, sec, 4, 20, nco)
+        assert found[0] == start and abs(found[2] - 40.0) < 1.5
+    assert tk.pilot_sync(noise, 60, sec, 4, 20) is None
+    assert tk.pilot_sync(0 * noise, 60, sec, 4, 20) is None
+
+
+def test_weak_e5b_satellite_is_followed_on_the_pilot_and_found_again_after_a_gap():
+    """28 dB-Hz: the data component alone does not hold it. 8 missing ms put the
+    secondary code of the pilot out of step: it is searched again."""
+    from types import SimpleNamespace
+    from gnsslab.e5btracking import E5bTracker
+    fs, dur, cut, gap = 8e6, 14.0, int(8 * 8e6), int(0.008 * 8e6)
+    f = po.maidenhead_square("JN58")
+    weak, strong = (po.scenario_from_orbits(
+        f["lat"], f["lon"], 75.0, T0, dur, fs=fs, max_sats=1, seed=4, ppm=0.5, e5b=True,
+        cn0=(c, c))[0] for c in (31, 46))                        # both components together
+    s, n = weak.sats[0], int(dur * fs)
+    gen = sg.Generator(weak, n)
+    x = np.concatenate([gen.block(i, min(1 << 20, n - i)) for i in range(0, n, 1 << 20)])
+    x = np.concatenate([x[:cut], x[cut + gap:]]).astype(np.complex64)
+    res = acq.acquire(sg.Generator(strong, n).block(0, int(0.02 * fs)).astype(np.complex64),
+                      e5b.acq_params(fs=fs, ms=10, prns=[s.prn]))     # start values only
+    start = tk.starts_from_acq(res.as_dict())[0]
+    src = SimpleNamespace(get=lambda pos, m: x[pos:pos + m])
+    out = {}
+    for pilot in (True, False):
+        v = E5bTracker(src, start, tk.TrackParams(fs=fs, pilot=pilot))
+        v.advance(x.size)
+        v.finish()
+        out[pilot] = v
+    v = out[True]
+    d = v.track().data
+    assert v.status == "tracking" and v.pilot_from < 1.0
+    lock = np.asarray(d["lock"])
+    assert np.nanmedian(lock[4000:7800]) > 0.85 and np.nanmedian(lock[-3000:]) > 0.85
+    assert abs(np.nanmedian(d["f_carrier"][-3000:]) - weak.measured_doppler(s)) < 25
+    other = out[False]
+    assert other.pilot_from is None
+    assert other.status != "tracking" or np.nanmedian(other.track().data["lock"][4000:]) < 0.7
+
+
+def test_tracks_of_two_systems_with_the_same_number_are_kept_apart(tmp_path):
+    par = tk.TrackParams()
+    trs = [tk.Track(prn=21, fs=4e6, data={key: np.full(3, v) for key in tk.FIELDS}, system=s,
+                    pilot_from_s=p,
+                    start=tk.ChannelStart(21, 0.0, 0.0, system=s))
+           for s, v, p in (("e5b", 1.0, 1.5), ("b2b", 2.0, None), ("gps", 3.0, None))]
+    path = str(tmp_path / "t.npz")
+    tk.save(path, trs, par, "x")
+    back, _ = tk.load(path)
+    assert [(t.system, t.data["ip"][0], t.pilot_from_s) for t in back] == \
+        [("e5b", 1.0, 1.5), ("b2b", 2.0, None), ("gps", 3.0, None)]
+
+
 def test_live_receiver_finds_a_gap_of_whole_code_periods(tmp_path, monkeypatch):
     """Live replay with one satellite of each system and 8 ms missing after 11 s: code
     phase and CS4 raster stay, so only the time marks show the gap."""

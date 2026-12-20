@@ -743,6 +743,7 @@ def _compute_tracks(args):
             return [], None
         sys.exit("No satellites to track (acquisition found nothing).")
     par = TrackParams(fs=args.fs, fmt=args.format, duration=args.duration, coh_ms=args.coh_ms,
+                      pilot=not getattr(args, "no_pilot", False),
                       bn_pll=args.bn_pll, bn_dll=args.bn_dll, bn_fll=args.bn_fll,
                       correlator_spacing=args.correlator_spacing)
     gal = starts[0].system in ("galileo", "beidou", "b1i", "glonass") + FAST_CODES
@@ -2566,6 +2567,8 @@ def _tracking_options(p):
     p.add_argument("--bn-fll", type=float, default=1.0,
                    help="FLL assist in PLL mode [Hz] (default 1, 0 = off)")
     p.add_argument("--bn-dll", type=float, default=0.5, help="DLL bandwidth [Hz] (default 0.5)")
+    p.add_argument("--no-pilot", action="store_true",
+                   help="Galileo E5b: follow the data component alone, not the pilot E5b-Q")
     p.add_argument("--correlator-spacing", type=float, default=1.0,
                    help="early–late spacing [chips] (default 1)")
     p.add_argument("--processes", type=int, default=0,

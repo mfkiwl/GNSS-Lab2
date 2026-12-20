@@ -109,7 +109,9 @@ recordings work too.
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
   (19 December 2026). First position now after 27 s (L5 band: 58 s).
   Weak B2b satellites (34 dB-Hz) now give nearly every
-  frame (recording). Open: the loop loses the weakest ones.
+  frame (recording). E5b is now followed on its
+  pilot and holds satellites down to about 26 dB-Hz (recording); live still to be tried. Open:
+  the B2b loop loses the weakest ones.
 * **Other bands** (live from the start like the L5 band: reading process, gap
   detection by common code shift): GPS L2C, Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
   band plans only, processing is a future stage.

@@ -86,6 +86,7 @@ class TrackParams:
     bn_fll_bitsync: float = 3.0        # FLL bandwidth during bit synchronisation [Hz]
     bitsync_ms: int = 1000             # duration of the bit boundary statistics [ms]
     coh_ms: int = 10                   # coherent integration in PLL mode [ms] (1, 2, 4, 5, 10, 20)
+    pilot: bool = True                 # follow the data-free pilot where there is one (E5b-Q)
     bn_pll: float = 8.0                # PLL noise bandwidth [Hz]
     bn_fll: float = 1.0                # FLL assist in PLL mode [Hz] (0 = off)
     bn_dll_start: float = 2.0          # DLL bandwidth in the FLL phase [Hz]
@@ -124,6 +125,7 @@ class Track:
     lock_threshold: float = 0.6
     bit_boundary: Optional[int] = None  # index of the first code period of a bit (mod 20)
     pll_from_s: Optional[float] = None  # time of the switch to PLL mode
+    pilot_from_s: Optional[float] = None  # time since which the pilot is followed (E5b-Q)
     corrections: int = 0               # interventions of the false-lock detector
     k0: int = 0                        # index of the first stored code period (live)
     system: str = "gps"                # "gps" (1 ms periods) or "galileo" (4 ms periods)
@@ -182,6 +184,7 @@ class Track:
             "code_periods": n,
             "bit_boundary": self.bit_boundary,
             "pll_from_s": None if self.pll_from_s is None else round(self.pll_from_s, 3),
+            "pilot_from_s": None if self.pilot_from_s is None else round(self.pilot_from_s, 3),
             "false_lock_corrections": self.corrections,
             "cn0_mean_dbhz": round(float(np.mean(cn0)), 1) if cn0.size else None,
             "lock_fraction": round(float(np.mean(lock > self.lock_threshold)), 3) if lock.size else 0.0,
@@ -220,6 +223,69 @@ def _cn0_moments(p: np.ndarray, t_coh: float) -> float:
     if pd <= 0 or pn <= 0:
         return float("nan") if pd <= 0 else 60.0
     return float(10 * np.log10(pd / (pn * t_coh)))
+
+
+def _cn0_pilot(blocks: np.ndarray, coh: int, prompts: np.ndarray) -> float:
+    """C/N0 [dB-Hz] of one component from pilot sums over coh periods of 1 ms.
+
+    The amplitude is the mean of the real parts (signs are known, so noise
+    averages out instead of adding up), the noise the rest of the power of the
+    1-ms prompts of the data component (equal power)."""
+    a = float(blocks.real.mean()) / coh
+    noise = float(np.mean(np.abs(prompts) ** 2)) - a * a
+    if a <= 0 or noise <= 0:
+        return 0.0
+    return float(10 * np.log10(a * a / noise * 1000.0))
+
+
+PILOT_SYNC_MS = 200            # prompts for the search of the pilot's secondary code
+PILOT_SYNC_HZ = (0.0, -25.0, 25.0, -50.0, 50.0, -75.0, 75.0)   # tried around the loop's frequency
+PILOT_STEP_MS = 5              # partial sums of the false-lock detector on the pilot
+
+
+def pilot_sync(p: np.ndarray, first: int, sec: np.ndarray, symbol: int, coh: int,
+               nco: Optional[np.ndarray] = None, around=(0.0,)) -> Optional[tuple]:
+    """Start of the secondary code of a pilot and its frequency from 1-ms prompts.
+
+    p: prompts, p[0] at code period `first` counted from a symbol start. The
+    secondary starts with a symbol, so only every symbol-th shift is tried
+    (symbol = 1: all of them, when the symbol boundary is not known yet), each
+    with PILOT_SYNC_HZ about every frequency in `around`. The sums over coh ms
+    are added up as powers. Noise alone gives about 1 times the power of the
+    prompts, a signal of 28 dB-Hz 8 times.
+    nco: phase of the carrier NCO [cycles] at each prompt against a constant
+    frequency; it takes the wandering of the noisy loop out again.
+    Returns (start relative to the symbol start, sign against the NCO at the end,
+    frequency [Hz] against that constant one) or None."""
+    total = float(np.sum(np.abs(p) ** 2))
+    if total <= 0:
+        return None
+    k = first + np.arange(p.size)
+    t = np.arange(p.size) * 1e-3
+    q = p if nco is None else p * np.exp(2j * np.pi * nco)
+    shifts = np.arange(0, sec.size, symbol)
+    wiped = q * sec[(k[None, :] - shifts[:, None]) % sec.size]           # [shift, ms]
+    best = (0.0, 0, 0.0)
+    for f in (c + d for c in around for d in PILOT_SYNC_HZ):
+        s = (wiped * np.exp(-2j * np.pi * f * t)).reshape(shifts.size, -1, coh).sum(axis=2)
+        m = np.sum(np.abs(s) ** 2, axis=1) / total
+        j = int(np.argmax(m))
+        best = max(best, (float(m[j]), j, f))
+    if best[0] < 4.0:
+        return None
+    grid = best[2] + np.arange(-15.0, 15.25, 0.5)
+    df = float(grid[np.argmax(np.abs(np.exp(-2j * np.pi * np.outer(grid, t)) @ wiped[best[1]]))])
+    start = int(shifts[best[1]])
+    last = (p * sec[(k - start) % sec.size])[-coh:].sum()
+    return start, 1.0 if last.real >= 0 else -1.0, df
+
+
+def _against_constant(buf: List[tuple]) -> tuple:
+    """(prompts, NCO phase against a constant frequency [cycles], that frequency [Hz])
+    from 1-ms pairs (prompt, NCO phase)."""
+    z, nco = (np.array(c) for c in zip(*buf))
+    f_ref = (nco[-1] - nco[0]) / (len(buf) - 1) * 1000.0
+    return z, nco - nco[0] - f_ref * np.arange(nco.size) * 1e-3, f_ref
 
 
 def bit_boundary_from_transitions(hist: np.ndarray) -> Optional[int]:
@@ -265,8 +331,15 @@ class ChannelTracker:
     SECONDARY: Optional[np.ndarray] = None   # ±1 per code period after the bit start
                                              # (B1I: NH code), None = none
 
+    PILOT_COH = 20                     # coherent integration with the pilot [ms]
+
     def _code(self, prn: int) -> np.ndarray:
         return ca_code(prn)
+
+    def _pilot(self, prn: int) -> Optional[tuple]:
+        """(code ±1, secondary code ±1) of a pilot in quadrature to the data (+90°),
+        or None. Its secondary code starts together with a data symbol."""
+        return None
 
     def __init__(self, source, start: ChannelStart, par: TrackParams,
                  capacity: int = 0, window_ms: Optional[int] = None):
@@ -284,6 +357,7 @@ class ChannelTracker:
         self.bit_boundary: Optional[int] = None
         self.pll_from: Optional[float] = None
         self.corrections = 0
+        self.pilot_from: Optional[float] = None   # time since which the pilot is followed
         self.compute_time = 0.0
         self._run = self._loop(source)
         next(self._run)
@@ -339,7 +413,8 @@ class ChannelTracker:
                      compute_time=self.compute_time, start=self.start,
                      settle_time=self.par.settle_time,
                      lock_threshold=self.par.lock_threshold, bit_boundary=bb,
-                     pll_from_s=self.pll_from, corrections=self.corrections, k0=self.k0,
+                     pll_from_s=self.pll_from, pilot_from_s=self.pilot_from,
+                     corrections=self.corrections, k0=self.k0,
                      system=self.SYSTEM)
 
     def _loop(self, source):  # noqa: C901 – one loop, deliberately in one place
@@ -366,6 +441,19 @@ class ChannelTracker:
         idx_cache = np.arange(int(fs / 1000 * 1.1) + 10, dtype=np.float64)
         a2 = np.sqrt(2.0)
         w0p = par.bn_pll / 0.53
+
+        # pilot (None: the loops work on the data component alone)
+        pilot = self._pilot(start.prn) if par.pilot else None
+        begin_pilot = None                            # set when a search has found it
+        q_start = None                                # code period at which its secondary starts
+        q_buf: List[tuple] = []                       # (1-ms prompt, NCO phase) until then
+        q_sign, q_weak = 1.0, 0
+        q_blocks: List[complex] = []                  # sums over PILOT_COH, newest last
+        cq, sym = self.PILOT_COH, self.SYNC_PERIOD
+        if pilot is not None:
+            q_ext = pilot[0][np.arange(-margin, CODE_LEN + margin) % CODE_LEN]
+            q_sec = np.asarray(pilot[1], dtype=np.float64)
+        qp = 0j
 
         # operating mode
         mode = MODE_FLL
@@ -403,9 +491,18 @@ class ChannelTracker:
             bb = x * carrier_replica(phase)
             # correlators early / prompt / late
             ph = rem_code + step * idx + margin
-            e = complex(bb @ code_ext[(ph + half).astype(np.int64)])
-            p = complex(bb @ code_ext[ph.astype(np.int64)])
-            l_ = complex(bb @ code_ext[(ph - half).astype(np.int64)])
+            ix_e, ix_p, ix_l = ((ph + half).astype(np.int64), ph.astype(np.int64),
+                                (ph - half).astype(np.int64))
+            e = complex(bb @ code_ext[ix_e])
+            p = complex(bb @ code_ext[ix_p])
+            l_ = complex(bb @ code_ext[ix_l])
+            if pilot is not None:                             # turned by −90° onto the data
+                if q_start is None:
+                    qp = -1j * complex(bb @ q_ext[ix_p])
+                else:
+                    turn = -1j * q_sign * q_sec[(k - q_start) % q_sec.size]
+                    qe, qp, ql = (turn * complex(bb @ q_ext[ix_e]), turn * complex(bb @ q_ext[ix_p]),
+                                  turn * complex(bb @ q_ext[ix_l]))
             if sec is not None and bit_boundary is not None:
                 sg = sec[(k - bit_boundary) % self.SYNC_PERIOD]   # wipe the secondary code
                 e, p, l_ = e * sg, p * sg, l_ * sg
@@ -446,8 +543,23 @@ class ChannelTracker:
                 f_carrier = vel
                 f_code = F_CHIP * (1 + vel / F_L1) + 4 * par.bn_dll_start * e_dll
                 out["e_fll"][i], out["e_dll"][i] = e_fll, e_dll
+                if pilot is not None:
+                    # Look for the pilot right away, over all starts of its secondary code:
+                    # it gives the symbol boundary and the frequency as well. When weak, the
+                    # FLL wanders off and the sign changes give a wrong boundary.
+                    q_buf.append((qp, out["carrier_phase"][i] + 0.5 * dphi))
+                    if len(q_buf) == PILOT_SYNC_MS:
+                        z, nco, f_ref = _against_constant(q_buf)
+                        found = pilot_sync(z, k + 1 - len(q_buf), q_sec, 1, cq, nco,
+                                           (0.0, start.doppler - f_ref))
+                        q_buf = []
+                        if found is not None:
+                            bit_boundary = self.bit_boundary = found[0] % sym
+                            coh, mode = par.coh_ms, MODE_PLL
+                            self.pll_from = t_run
+                            begin_pilot = found[0]
                 # determine the bit boundary as soon as there are enough statistics
-                if t_run >= par.settle_time + par.bitsync_ms / 1000:
+                if mode == MODE_FLL and t_run >= par.settle_time + par.bitsync_ms / 1000:
                     bit_boundary = self._boundary(hist)
                     if bit_boundary is None and t_run >= par.settle_time + par.bitsync_max_ms / 1000:
                         self.status = f"lost after {t_run:.1f} s (no bit boundary – no signal?)"
@@ -458,8 +570,63 @@ class ChannelTracker:
                         coh = par.coh_ms
                         mode = MODE_PLL
                         self.pll_from = t_run
+                        if pilot is not None:
+                            weak_ms = 0               # the search of the pilot gets its time
+                            q_buf = []
                         acc_e = acc_p = acc_l = 0j
                         n_acc = 0
+            elif q_start is not None:
+                # ---- PLL on the pilot: no data changes its sign, so the phase is known over
+                # the full circle and the blocks may be longer than a symbol. The data symbols
+                # join in with the sign the pilot phase gives them.
+                if (k - bit_boundary) % cq == 0:
+                    acc_e = acc_p = acc_l = 0j
+                    n_acc, symbols = 0, []
+                    s_e = s_p = s_l = 0j
+                if (k - bit_boundary) % PILOT_STEP_MS == 0:
+                    q_step = 0j
+                q_step += qp
+                if (k + 1 - bit_boundary) % PILOT_STEP_MS == 0:
+                    if q_prev is not None:
+                        acc_d += q_step * q_prev.conjugate()
+                    q_prev = q_step
+                acc_e, acc_p, acc_l = acc_e + qe, acc_p + qp, acc_l + ql
+                n_acc += 1
+                if n_acc and (k - bit_boundary) % sym == 0:
+                    s_e = s_p = s_l = 0j
+                s_e, s_p, s_l = s_e + e, s_p + p, s_l + l_
+                if (k + 1 - bit_boundary) % sym == 0:
+                    symbols.append((s_e, s_p, s_l))
+                if (k + 1 - bit_boundary) % cq == 0 and n_acc == cq:
+                    T = cq * T1
+                    q_blocks = q_blocks[-49:] + [acc_p]
+                    ref = acc_p.conjugate()
+                    for a_, b_, c_ in symbols:
+                        g = 1.0 if (b_ * ref).real >= 0 else -1.0
+                        acc_e, acc_p, acc_l = acc_e + g * a_, acc_p + g * b_, acc_l + g * c_
+                    e_pll = float(np.angle(acc_p)) / (2 * np.pi)
+                    e_fll = float(np.angle(acc_p * acc_prev.conjugate())) / (2 * np.pi * T) \
+                        if acc_prev is not None else 0.0
+                    acc_prev = acc_p
+                    ae, al = abs(acc_e), abs(acc_l)
+                    e_dll = (ae - al) / (ae + al) * (2 - par.correlator_spacing) / 2 if ae + al else 0.0
+                    vel += T * (w0p * w0p * e_pll + (par.bn_fll / 0.25) * e_fll)
+                    f_carrier = vel + a2 * w0p * e_pll
+                    bn_dll = par.bn_dll_start if t_run < par.settle_time else par.bn_dll
+                    f_code = F_CHIP * (1 + vel / F_L1) + 4 * bn_dll * e_dll
+                    fl_ms += cq
+                    if fl_ms >= par.false_lock_ms:
+                        # steps of 5 ms: unambiguous up to ±100 Hz, and about 6 times less
+                        # noise than from ms to ms (28 dB-Hz: 3 instead of 19 Hz)
+                        f_error = float(np.angle(acc_d)) / (2 * np.pi * T1 * PILOT_STEP_MS)
+                        if abs(f_error) > par.false_lock_hz:
+                            vel += f_error
+                            f_carrier += f_error
+                            self.corrections += 1
+                        acc_d = 0j
+                        fl_ms = 0
+                    sl = slice(max(0, i + 1 - cq), i + 1)
+                    out["e_pll"][sl], out["e_fll"][sl], out["e_dll"][sl] = e_pll, e_fll, e_dll
             else:
                 # ---- PLL: coherent over coh ms, blocks aligned to the bit boundary ----
                 if (k - bit_boundary) % coh == 0:
@@ -507,9 +674,37 @@ class ChannelTracker:
                     sl = slice(i + 1 - coh, i + 1)
                     out["e_pll"][sl], out["e_fll"][sl], out["e_dll"][sl] = e_pll, e_fll, e_dll
 
+                if pilot is not None:
+                    if q_buf or (k - bit_boundary) % cq == 0:
+                        # NCO phase in the middle of this period
+                        q_buf.append((qp, out["carrier_phase"][i] + 0.5 * dphi))
+                    if len(q_buf) == PILOT_SYNC_MS:
+                        z, nco, f_ref = _against_constant(q_buf)
+                        found = pilot_sync(z, k + 1 - len(q_buf) - bit_boundary,
+                                           q_sec, sym, cq, nco)
+                        q_buf = []
+                        if found is not None:
+                            begin_pilot = bit_boundary + found[0]
+            if begin_pilot is not None:               # from the next code period on
+                q_start, q_sign, begin_pilot = begin_pilot, found[1], None
+                vel = f_carrier = f_ref + found[2]
+                f_code = F_CHIP * (1 + vel / F_L1)
+                weak_ms = 0
+                q_blocks, q_weak, acc_prev = [], 0, None
+                acc_d, fl_ms, n_acc = 0j, 0, 0
+                q_prev, q_step = None, 0j
+                symbols, s_e, s_p, s_l = [], 0j, 0j, 0j
+                if self.pilot_from is None:
+                    self.pilot_from = t_run
+
             # lock indicator (from coherent sums in PLL mode) and C/N0
             lw = par.lock_window_ms
-            if (k + 1) % lw == 0 and mode == MODE_PLL and i + 1 >= lw \
+            if q_start is not None:
+                if (k + 1) % lw == 0 and i + 1 >= lw and len(q_blocks) * cq >= lw:
+                    b = np.array(q_blocks[-(lw // cq):])
+                    a, b = float(b.real.sum()), float(np.abs(b.imag).sum())
+                    out["lock"][i + 1 - lw:i + 1] = (a * abs(a) - b * b) / (a * a + b * b)
+            elif (k + 1) % lw == 0 and mode == MODE_PLL and i + 1 >= lw \
                     and out["mode"][i + 1 - lw] == MODE_PLL:
                 kk = coh if (coh > 1) else 1
                 seg_i = out["ip"][i + 1 - lw:i + 1].reshape(-1, kk).sum(axis=1)
@@ -520,7 +715,10 @@ class ChannelTracker:
             cw = par.cn0_window_ms
             if (k + 1) % cw == 0 and i + 1 >= cw:
                 seg = out["ip"][i + 1 - cw:i + 1] + 1j * out["qp"][i + 1 - cw:i + 1]
-                cn0 = _cn0_moments(seg, 1e-3)
+                if q_start is not None and len(q_blocks) * cq >= cw:
+                    cn0 = _cn0_pilot(np.array(q_blocks[-(cw // cq):]), cq, seg)
+                else:
+                    cn0 = _cn0_moments(seg, 1e-3)
                 out["cn0"][i + 1 - cw:i + 1] = cn0
                 lock_now = out["lock"][i]
                 weak = (not np.isfinite(cn0) or cn0 < par.loss_cn0 or
@@ -531,6 +729,13 @@ class ChannelTracker:
                 # must therefore not reset the counter completely. Good windows count
                 # double: fluctuating real signals (≈ 29 dB-Hz) are kept.
                 weak_ms = weak_ms + cw if weak else max(0, weak_ms - 2 * cw)
+                if q_start is not None:
+                    q_weak = q_weak + 1 if weak else 0
+                    if q_weak >= 2:
+                        # signal gone, or samples missing in the stream and the secondary
+                        # code out of step: back to the data component, search it again
+                        q_start, q_buf, acc_prev, n_acc = None, [], None, 0
+                        acc_d, fl_ms = 0j, 0
                 if weak_ms >= par.loss_duration * 1000 and t_run > par.settle_time:
                     self.status = f"lost after {t_run:.1f} s"
                     self.k = k + 1
@@ -651,6 +856,8 @@ def _key(system: str, prn: int) -> str:
         return f"bds{prn}"
     if system == "b1i":
         return f"b1i{prn}"
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "glonass", "sbas"):
+        return f"{system}_{prn}"              # two systems may have the same number
     return f"gal{prn}" if system == "galileo" else f"prn{prn}"
 
 
@@ -664,6 +871,8 @@ def load(path: str) -> tuple:
         prn = k["prn"]
         system = (k.get("start") or {}).get("system", "gps")
         head = _key(system, prn) + "_"
+        if not any(f.startswith(head) for f in z.files):
+            head = f"prn{prn}_"                      # files up to 19 Dec 2026
         data = {f[len(head):]: z[f] for f in z.files if f.startswith(head)}
         st = ChannelStart(**k["start"]) if k.get("start") else None
         tracks.append(Track(prn=prn, fs=meta["fs"], data=data, status=k["status"],
@@ -671,5 +880,6 @@ def load(path: str) -> tuple:
                             settle_time=par.get("settle_time", 0.25),
                             lock_threshold=par.get("lock_threshold", 0.6),
                             bit_boundary=k.get("bit_boundary"), pll_from_s=k.get("pll_from_s"),
+                            pilot_from_s=k.get("pilot_from_s"),
                             corrections=k.get("false_lock_corrections", 0), system=system))
     return tracks, meta

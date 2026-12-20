@@ -18,8 +18,8 @@ and 51445 (E5b-I) or 43143 (E5b-Q), table 16, start values of register 2 in
 tables 19 and 20. The tables also give the first 24 chips – the tests compare
 all 100 codes.
 
-GNSS-Lab tracks E5b-I (CS4 found from the sign changes, 4-ms symbols); the
-pilot is used in the search and generated in synthetic signals.
+GNSS-Lab follows the pilot (e5btracking), or E5b-I alone (CS4 found from the sign
+changes, 4-ms symbols) as long as the pilot is not found.
 """
 
 from __future__ import annotations

@@ -220,6 +220,51 @@ E5b–B2b bias to zero did not help either (E5b recording: 3.9 m instead of 3.5 
 The references are not surveyed, and the L5 recording could not be used (only three
 satellites with an ephemeris).
 
+### Tracking on the pilot E5b-Q
+
+E5b-Q has the same power as the data component, 90° ahead of it, and carries no data.
+In the recording all five satellites show it with the CS100 code in step with the
+4-ms symbols (power ratio Q/I 0.94–1.03, angle 90–93°).
+
+- **Start:** the first 200 ms of pilot prompts are searched for the 100 possible starts of
+  CS100 and for the frequency (±75 Hz about the acquisition and about the loop). The result
+  gives the 4-ms symbol boundary and sets the carrier loop. If nothing is found, the next
+  200 ms are tried, and meanwhile the start on E5b-I (FLL, CS4 from the sign changes)
+  goes on. Starting on E5b-I first failed on weak signals: the FLL followed the
+  noise by more than 100 Hz and the sign changes gave a wrong symbol boundary.
+- **Loops:** 20 ms coherent instead of 4. The pilot has no sign changes, so the phase is
+  known over the full circle (`angle` instead of a Costas loop). The data symbols
+  join with the sign the pilot gives them.
+- **False lock:** judged on 5-ms sums instead of 1 ms; before, its noise alone
+  (19 Hz at 28 dB-Hz) set off "corrections" that pushed weak satellites out of lock.
+- **Samples missing:** after a gap that is not a multiple of 100 ms the pilot is out of
+  step. After 0.4 s the channel goes back to E5b-I and searches the pilot again.
+- `--no-pilot` (track, nav, pos) follows the data component alone.
+
+Recording of 19 December 2026, first 60 s, partly with noise added (the C/N0 is that of
+one component as measured with the pilot):
+
+| Satellite | C/N0 [dB-Hz] | Data component alone: pages | With the pilot: pages |
+|---|---|---|---|
+| E25 | 28.7 | lost after 32 s | 29 of 29 |
+| E10, noise +5 dB | 32.4 | 22 of 22 | 29 of 29 |
+| E31, noise +5 dB | 27.1 | lost after 4 s | 29 of 29 |
+| E10, E12, E16, noise +8 dB | 29–30 | 3 of 8, lost after 54 s, 11 of 14 | 29 of 29 each |
+| E10, E12, E16, noise +10 dB | 27–28 | lost after 4, 4 and 15 s | 29 of 29 each |
+| E10, E12, E16, noise +12 dB | 25–26 | not tried | 25 of 25, 29 of 29, 29 of 29 |
+
+Synthetic signals, ten noise patterns each, 8 s: from 26 to 29 dB-Hz per component all
+were held, at 25 dB-Hz 6 of 10; with the data component alone none.
+
+With E25 (17° elevation) the whole recording has 5 E5b satellites in the position, PDOP 2.3
+instead of 4.2 (C40 also held longer this time). The spread stays about the same
+(1.2 / 0.8 / 1.6 m, over 111 instead of 90 s). Compute load: 9.9 instead of 7.4 %
+of a core per channel at 10 MS/s.
+
+Found on the way: saved tracks (`--npz`) of two systems with the same satellite number
+(E21 E5a and C21 B2a, say) overwrote each other. They are now kept apart; old files
+can still be read.
+
 ## First live run (19 December 2026)
 
 10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
@@ -269,5 +314,6 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- Pilot tracking of E5b-Q (the signal without data: steadier tracking when weak).
+- Try the pilot tracking live with the HackRF; the pilots of GPS L5, E5a and B2a could be
+  followed the same way.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
