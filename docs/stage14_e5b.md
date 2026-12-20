@@ -36,8 +36,9 @@ like E5a: E5b-I with data, E5b-Q as a pilot, both 10230 chips at 10.23 Mchip/s.
   codes in tables 19 and 20.
 - **Secondary codes:** E5b-I carries CS4 = 1110 on every 4-ms symbol, E5b-Q a
   100-chip code per satellite (CS100 number 50 + SVID).
-- **Tracking** of E5b-I, coherent over up to 4 ms. The pilot is used in the
-  search and the gap search, not yet in the tracking.
+- **Tracking** on the pilot over 20 ms (see below), or of E5b-I alone, coherent over up to
+  4 ms. The pilot is also used in the
+  search and the gap search.
 - **Message:** the I/NAV of E1-B with the same pages, coding and words. Three
   things differ: a symbol lasts 4 code periods instead of one, even page parts
   start at even seconds of GST (on E1-B at odd ones), and there is no OSNMA
@@ -265,6 +266,21 @@ Found on the way: saved tracks (`--npz`) of two systems with the same satellite 
 (E21 E5a and C21 B2a, say) overwrote each other. They are now kept apart; old files
 can still be read.
 
+#### Live with the HackRF (20 December 2026)
+
+Ten minutes with the SPK6618H indoors at the window: three E5b and three B2b satellites
+(35–45 dB-Hz), none lost, nothing dropped, compute load 56 % of a core (52–59 %
+without the pilot with 6–7 channels). First position after 35 s, at the end a spread of
+1.1 / 0.6 / 0.7 m with PDOP 3.8. No weak E5b satellite was found, so the run does not
+show the gain of the pilot.
+
+It did show a mistake: the C/N0 of the strong E5b satellites jumped between 39 and
+50 dB-Hz and was 0 at times. The amplitude came from the pilot, the total power from the
+data component; with a strong signal a few per cent of difference between them are more
+than the noise. Both now come from the pilot. In the recording the middle 90 % of the
+values of E10, E12 and E16 lie within 1.3–1.7 dB instead of 6–8 dB. The run was made
+before this correction.
+
 ## First live run (19 December 2026)
 
 10 min with the HackRF at the same window (10 MS/s, `--lna 24 --vga 30
@@ -314,6 +330,6 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
-- Try the pilot tracking live with the HackRF; the pilots of GPS L5, E5a and B2a could be
+- Show the gain of the pilot live with a weak E5b satellite; the pilots of GPS L5, E5a and B2a could be
   followed the same way.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).

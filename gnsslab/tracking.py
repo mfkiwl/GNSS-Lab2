@@ -225,14 +225,16 @@ def _cn0_moments(p: np.ndarray, t_coh: float) -> float:
     return float(10 * np.log10(pd / (pn * t_coh)))
 
 
-def _cn0_pilot(blocks: np.ndarray, coh: int, prompts: np.ndarray) -> float:
-    """C/N0 [dB-Hz] of one component from pilot sums over coh periods of 1 ms.
+def _cn0_pilot(blocks: np.ndarray, powers: np.ndarray, coh: int) -> float:
+    """C/N0 [dB-Hz] of the pilot from its sums over coh periods of 1 ms.
 
-    The amplitude is the mean of the real parts (signs are known, so noise
-    averages out instead of adding up), the noise the rest of the power of the
-    1-ms prompts of the data component (equal power)."""
+    blocks: the sums, powers: Σ|p|² of the same 1-ms prompts. The amplitude is the
+    mean of the real parts (signs are known, so noise averages out instead of adding
+    up), the noise the scatter within the blocks. Both must come from the same
+    component: with a strong signal a few per cent of difference in power between
+    data and pilot are more than the noise."""
     a = float(blocks.real.mean()) / coh
-    noise = float(np.mean(np.abs(prompts) ** 2)) - a * a
+    noise = float(np.mean(powers - np.abs(blocks) ** 2 / coh)) / (coh - 1)
     if a <= 0 or noise <= 0:
         return 0.0
     return float(10 * np.log10(a * a / noise * 1000.0))
@@ -448,7 +450,7 @@ class ChannelTracker:
         q_start = None                                # code period at which its secondary starts
         q_buf: List[tuple] = []                       # (1-ms prompt, NCO phase) until then
         q_sign, q_weak = 1.0, 0
-        q_blocks: List[complex] = []                  # sums over PILOT_COH, newest last
+        q_blocks: List[tuple] = []                    # (sum, Σ|p|²) over PILOT_COH, newest last
         cq, sym = self.PILOT_COH, self.SYNC_PERIOD
         if pilot is not None:
             q_ext = pilot[0][np.arange(-margin, CODE_LEN + margin) % CODE_LEN]
@@ -581,7 +583,7 @@ class ChannelTracker:
                 # join in with the sign the pilot phase gives them.
                 if (k - bit_boundary) % cq == 0:
                     acc_e = acc_p = acc_l = 0j
-                    n_acc, symbols = 0, []
+                    n_acc, symbols, q_pow = 0, [], 0.0
                     s_e = s_p = s_l = 0j
                 if (k - bit_boundary) % PILOT_STEP_MS == 0:
                     q_step = 0j
@@ -591,6 +593,7 @@ class ChannelTracker:
                         acc_d += q_step * q_prev.conjugate()
                     q_prev = q_step
                 acc_e, acc_p, acc_l = acc_e + qe, acc_p + qp, acc_l + ql
+                q_pow += abs(qp) ** 2
                 n_acc += 1
                 if n_acc and (k - bit_boundary) % sym == 0:
                     s_e = s_p = s_l = 0j
@@ -599,7 +602,7 @@ class ChannelTracker:
                     symbols.append((s_e, s_p, s_l))
                 if (k + 1 - bit_boundary) % cq == 0 and n_acc == cq:
                     T = cq * T1
-                    q_blocks = q_blocks[-49:] + [acc_p]
+                    q_blocks = q_blocks[-49:] + [(acc_p, q_pow)]
                     ref = acc_p.conjugate()
                     for a_, b_, c_ in symbols:
                         g = 1.0 if (b_ * ref).real >= 0 else -1.0
@@ -692,7 +695,7 @@ class ChannelTracker:
                 weak_ms = 0
                 q_blocks, q_weak, acc_prev = [], 0, None
                 acc_d, fl_ms, n_acc = 0j, 0, 0
-                q_prev, q_step = None, 0j
+                q_prev, q_step, q_pow = None, 0j, 0.0
                 symbols, s_e, s_p, s_l = [], 0j, 0j, 0j
                 if self.pilot_from is None:
                     self.pilot_from = t_run
@@ -701,7 +704,7 @@ class ChannelTracker:
             lw = par.lock_window_ms
             if q_start is not None:
                 if (k + 1) % lw == 0 and i + 1 >= lw and len(q_blocks) * cq >= lw:
-                    b = np.array(q_blocks[-(lw // cq):])
+                    b = np.array([c for c, _ in q_blocks[-(lw // cq):]])
                     a, b = float(b.real.sum()), float(np.abs(b.imag).sum())
                     out["lock"][i + 1 - lw:i + 1] = (a * abs(a) - b * b) / (a * a + b * b)
             elif (k + 1) % lw == 0 and mode == MODE_PLL and i + 1 >= lw \
@@ -716,7 +719,7 @@ class ChannelTracker:
             if (k + 1) % cw == 0 and i + 1 >= cw:
                 seg = out["ip"][i + 1 - cw:i + 1] + 1j * out["qp"][i + 1 - cw:i + 1]
                 if q_start is not None and len(q_blocks) * cq >= cw:
-                    cn0 = _cn0_pilot(np.array(q_blocks[-(cw // cq):]), cq, seg)
+                    cn0 = _cn0_pilot(*(np.array(c) for c in zip(*q_blocks[-(cw // cq):])), cq)
                 else:
                     cn0 = _cn0_moments(seg, 1e-3)
                 out["cn0"][i + 1 - cw:i + 1] = cn0

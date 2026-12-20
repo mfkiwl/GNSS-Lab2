@@ -199,6 +199,19 @@ def test_pilot_secondary_code_is_found():
     assert tk.pilot_sync(0 * noise, 60, sec, 4, 20) is None
 
 
+def test_cn0_of_the_pilot_is_steady_for_weak_and_strong_signals():
+    rng = np.random.default_rng(1)
+    for cn0 in (28.0, 35.0, 45.0, 52.0):
+        a = np.sqrt(10 ** (cn0 / 10) / 1000)
+        est = []
+        for _ in range(200):                       # windows of 200 ms, phase wobbling 5°
+            p = a * np.exp(1j * np.repeat(rng.normal(0, 0.09, 10), 20)) \
+                + (rng.normal(size=200) + 1j * rng.normal(size=200)) / np.sqrt(2)
+            b = p.reshape(10, 20)
+            est.append(tk._cn0_pilot(b.sum(axis=1), (np.abs(b) ** 2).sum(axis=1), 20))
+        assert abs(np.median(est) - cn0) < 0.4 and np.std(est) < 2.0 and min(est) > cn0 - 8
+
+
 def test_weak_e5b_satellite_is_followed_on_the_pilot_and_found_again_after_a_gap():
     """28 dB-Hz: the data component alone does not hold it. 8 missing ms put the
     secondary code of the pilot out of step: it is searched again."""
