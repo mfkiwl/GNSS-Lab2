@@ -198,7 +198,7 @@ def test_search_tracking_pages_and_messages(tmp_path):
         # page start = whole GST second: 0.7 s after the start plus the travel time
         assert ch.page_start_sample / fs == pytest.approx(0.7, abs=0.002)
     ref = has.example_mt1()
-    assert len(col.messages) >= 4
+    assert len(col.messages) == 1 and col.repeats >= 3          # the same message every second
     m = col.messages[0]
     assert m.prns and m.k == has.encode_mt1(ref)[1]
     got = has.parse_mt1(m.data, {})
@@ -215,7 +215,7 @@ def test_cli_has(tmp_path, capsys):
     assert main(["has", path, "--fs", "12e6", "--fc", "1278.75e6", "--processes", "1",
                  "--json", js]) in (0, None)
     out = capsys.readouterr().out
-    assert "found: E05" in out and "E19" in out and "messages completed" in out
+    assert "found: E05" in out and "E19" in out and "received again" in out
     assert "mask: galileo 3 satellites" in out and "orbit: 3 satellites" in out
     with open(js, encoding="utf-8") as fh:
         j = json.load(fh)

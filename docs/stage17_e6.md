@@ -12,7 +12,7 @@ Precise Point Positioning (PPP).
 | 3 | C/NAV pages: sync, Viterbi, CRC, HAS page header | done (checked against the ICD example) |
 | 4 | HAS messages: Reed-Solomon RS(255,32) from the pages of several satellites; message type 1 (mask, orbit, clock, biases) | done (checked against the ICD example) |
 | 5 | Command line `gnsslab has` | done |
-| 6 | Real signals: recording with the SPK6618H | open |
+| 6 | Real signals: recording with the SPK6618H | done (21 December 2026): 6 satellites, every page valid, HAS messages decoded |
 | 7 | Live operation with its own reading process, user interface | open |
 | 8 | Applying the corrections in a position (orbit, clock, code biases) | open |
 
@@ -20,6 +20,7 @@ Synthetic test signals are only ever written to files, never transmitted.
 
 ```bash
 gnsslab record e6.bin --band e6 --duration 120      # multi-band antenna (SPK6618H: 1150–1300 MHz)
+gnsslab record e6.bin --band e6 --serial 2e517453   # with two HackRFs: which one (end of its serial)
 gnsslab has e6.bin                                  # sample rate and centre from e6.bin.rec.json
 gnsslab has e6.bin --json has.json                  # pages and messages, with the corrections
 ```
@@ -144,11 +145,35 @@ all found, pilot after 0.2 s, every C/NAV page with a valid CRC, the page
 starts on the whole second, a type-1 message (mask, orbit, clock, code
 biases) completed from the pages of all three every second.
 
+## First real signals (21 December 2026)
+
+Recording with the SparkFun SPK6618H at the window (indoors, 2 m H155 cable),
+HackRF One, 120 s at 12 MS/s, LNA 24 dB, VGA 30 dB, antenna power on; level
+−24 dBFS, no overrun. `gnsslab has` on the whole recording:
+
+| | |
+|---|---|
+| Found | E02, E14, E15, E27, E30, E34 (search 34–45 dB-Hz) |
+| Tracked | all six for 120 s without loss, 32–43 dB-Hz; pilot found after 0.2 s, except E14 (followed on E6-B alone) |
+| C/NAV pages | 714, **no CRC error** |
+| HAS pages | from E02, E15 and E30 (321); E14, E27 and E34 send dummy pages only (392 in all) |
+| Messages | 15 different, 40 received again; status "operational" |
+| Clock corrections | every 10 s, 2 pages, 49 satellites, RMS 0.54 m |
+| Mask, orbit, code biases | every 50 s, 11 pages, from the pages of three satellites |
+| Mask | 25 GPS and 24 Galileo satellites |
+| Orbit corrections | 49 satellites, RMS radial 0.20 m, in-track 0.84 m, cross-track 0.46 m |
+| Code biases | 167 values; no phase biases |
+
+The times fit: the recording started at 19:05:00 UTC; GST is 18 s ahead of
+UTC, and the clock message of TOH 327 s (minute 5, second 27 of the hour)
+arrived 9 s after the start. So the codes, the sign of the pilot, the C/NAV
+coding and the Reed-Solomon decoding are confirmed with real satellites.
+
+Why E14 shows no pilot is open (its E6-B is tracked and decoded; E6-C may be
+encrypted or switched off on that satellite).
+
 ## Not yet
 
-- **Real signals.** Nothing of E6 has been received yet: neither the codes nor
-  the sign of the pilot nor the C/NAV page have met a real satellite. The
-  next step is a recording with the SPK6618H at the window.
 - **Live operation** with its own reading process, as every new band.
 - **Applying HAS.** The corrections are decoded but not yet used: refined
   orbit (NTW → ECEF), clock (without the relativistic term of the broadcast

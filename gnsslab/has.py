@@ -256,11 +256,15 @@ class HasMessage:
 @dataclass
 class HasCollector:
     """Pages of every satellite, grouped by message ID until k are there.
-    Pages of a message ID that changes its size or type start a new message."""
+    Pages of a message ID that changes its size or type start a new message.
+    The satellites keep sending pages of a message after it is complete: a
+    message equal to the last one of its ID is counted as a repeat, not again."""
     pages: Dict[int, Dict[int, HasPage]] = field(default_factory=dict)
     messages: List[HasMessage] = field(default_factory=list)
     dummies: int = 0
     received: int = 0
+    repeats: int = 0
+    last: Dict[int, bytes] = field(default_factory=dict)
 
     def add(self, page: Optional[HasPage]) -> Optional[HasMessage]:
         if page is None:
@@ -279,10 +283,14 @@ class HasCollector:
         if data is None:
             return None
         used = sorted(got.values(), key=lambda q: q.t)
+        got.clear()
+        if self.last.get(page.mid) == data:
+            self.repeats += 1
+            return None
+        self.last[page.mid] = data
         msg = HasMessage(mid=page.mid, mt=page.mt, k=page.ms, hass=page.hass, data=data,
                          t=max(q.t for q in used), prns=tuple(sorted({q.prn for q in used})))
         self.messages.append(msg)
-        got.clear()
         return msg
 
 

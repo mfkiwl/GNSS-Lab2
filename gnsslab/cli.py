@@ -2328,9 +2328,16 @@ def cmd_record(args):
         if args.fs != 4e6 or args.fc != F_L1:
             sys.exit("--wide sets --fs and --fc itself (20 MS/s at 1568.259 MHz)")
         args.fs, args.fc, bw = wideband.WIDE_FS, wideband.WIDE_FC, bw or wideband.WIDE_BW
+    serial = None
+    if args.serial:                          # stage 16: which of several HackRFs
+        try:
+            serial = hackrf.resolve_serial(args.serial)
+        except ValueError as e:
+            sys.exit(str(e))
     par = hackrf.RecordParams(duration=args.duration, fs=args.fs, fc=args.fc, lna=args.lna,
                               vga=args.vga, amp=args.amp,
-                              antenna_power=not args.no_antenna_power, bandwidth=bw)
+                              antenna_power=not args.no_antenna_power, bandwidth=bw,
+                              serial=serial)
     free = _free_bytes(os.path.dirname(os.path.abspath(args.output)))
     if free is not None and par.bytes > 0.95 * free:
         sys.exit(f"not enough disk space: {par.bytes/1e9:.1f} GB needed, "
@@ -2777,7 +2784,7 @@ def cmd_has(args):
               + (f", pilot from {tr.pilot_from_s:.1f} s" if tr.pilot_from_s is not None else "")
               + f"; C/NAV pages {ch.crc_ok} (CRC failed {ch.crc_bad}), dummy {dummies}")
     print(f"  HAS pages: {col.received}, dummy pages: {col.dummies}, "
-          f"messages completed: {len(col.messages)}")
+          f"messages: {len(col.messages)} (received again: {col.repeats})")
     out = {"stage": "has", "source": args.file, "channels": [], "messages": []}
     for tr, ch in zip(tracks, chans):
         out["channels"].append({"prn": tr.prn, "status": tr.status, "pages": ch.crc_ok,
@@ -2974,6 +2981,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("record", help="record with the HackRF (receive only, hackrf_transfer -r)")
     p.add_argument("output", help="target file (int8, like hackrf_transfer)")
     p.add_argument("--duration", type=float, default=60.0, help="duration [s] (default 60)")
+    p.add_argument("--serial", metavar="DIGITS",
+                   help="which HackRF (its serial number, or the end of it; default: the first "
+                        "one found); written to NAME.rec.json")
     _hackrf_options(p)
     p.add_argument("--bandwidth", type=_number, default=None,
                    help="baseband filter [Hz] (1.75M … 28M; default: hackrf_transfer's "
