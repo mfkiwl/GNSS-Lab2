@@ -176,6 +176,10 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
                "position, also live from a second HackRF",
               c("record --band e6") + ", " + c("has") + ", " + c("pos --has") + ", "
               + c("live --second-system e6")],
+        ["18", "BeiDou PPP-B2b: the corrections of the BeiDou-3 GEOs in the E5b band "
+               "(orbit, clock, code biases) – tested with synthetic signals only, the GEOs "
+               "are not in view from Central Europe",
+              c("pppb2b") + ", " + c("pos --pppb2b")],
     ], [10, 60, 30]))
 
     # ---------------------------------------------------------------- 2
@@ -546,6 +550,14 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
       "the HAS orbit refers to the ephemeris in use and orbit and clock are still "
       "valid. The E6 codes are published by the EU for use in HAS software (source in "
       + c("e6codes.py") + "). A multi-band antenna is needed.</p>")
+    a("<p><b>BeiDou PPP-B2b.</b> The BeiDou-3 GEO satellites send corrections of the "
+      "orbits, clocks and code biases of BeiDou, GPS and Galileo satellites in the E5b band. "
+      + c("gnsslab pppb2b FILE") + " searches an E5b recording for the GEOs, decodes the "
+      "frames (the same LDPC code as B-CNAV3) and reads the messages; " + c("--json P.json")
+      + " keeps them and " + c("gnsslab pos L1FILE --pppb2b P.json") + " applies them "
+      "(GPS L1 C/A, BeiDou B1C, Galileo E1/E5b). The service is meant for China and its "
+      "surroundings: from Central Europe only one GEO (C60) rises above the horizon, by "
+      "about 2°, so this stage is tested with synthetic signals only.</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
@@ -686,6 +698,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage15_l2c.md"), "GPS L2C (CM/CL codes, CNAV)"],
         [c("stage16_two_hackrfs.md"), "two HackRFs, one position: tie, ionosphere-free, two-band guard check"],
         [c("stage17_e6.md"), "Galileo E6 and the High Accuracy Service (HAS): C/NAV, Reed-Solomon, corrections, live"],
+        [c("stage18_pppb2b.md"), "BeiDou PPP-B2b: GEO codes, message types, corrections (synthetic only)"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],
