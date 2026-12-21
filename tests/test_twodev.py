@@ -11,7 +11,7 @@ WEEK = 2448
 
 
 def _channel(prn, rx, eps, start_s, fs, duration=60.0, period=0.1, l2c=False,
-             eps_rate=0.0, delay_m=0.0):
+             eps_rate=0.0, delay_m=0.0, iono=None):
     """Channel of a receiver whose clock runs fast by eps (+ eps_rate per second:
     a crystal still warming up) and whose stream starts at the GPS time
     T_START + start_s (sample 0); delay_m delays the signal (hardware)."""
@@ -21,7 +21,7 @@ def _channel(prn, rx, eps, start_s, fs, duration=60.0, period=0.1, l2c=False,
         eph = cnav.example_ephemeris(prn, nv.toe_for(T_START), WEEK, "l2c")
         prn = prn + po.L2C_ID
     t_true = T_START + start_s + np.linspace(-1.0, duration + 1.0, 800)
-    tsv = np.array([po.signal_time(eph, rx, t)[0] for t in t_true])
+    tsv = np.array([po.signal_time(eph, rx, t, iono)[0] for t in t_true])
     k_sv = np.arange(np.ceil(tsv[0] / period), np.floor(tsv[-1] / period)) * period
     t_at = np.interp(k_sv, tsv, t_true)              # true receive time of each period
     tau = t_at - T_START - start_s + delay_m / 299792458.0
@@ -160,3 +160,37 @@ def test_remaining_offset_of_the_second_hackrf(scene):
     sols = po.positions(joint, 4e6, 5.0)
     assert all(s.dev_m == pytest.approx(25.0, abs=1.0) for s in sols)
     assert max(np.linalg.norm(s.ecef - rx) for s in sols) < 1.0
+
+
+def test_ionosphere_free(scene):
+    """An ionosphere the model does not know (2–9 m on L1, (f1/f2)² more on L2C):
+    one band alone is metres off, the combination of L1 and L2C is not."""
+    from gnsslab import estimation as es
+    from gnsslab import ionofree
+    rx, prns = scene
+    extra = dict(zip(prns[:5], (2.0, 9.0, 4.0, 7.0, 3.0)))      # [m] on L1
+    g = (1575.42e6 / 1227.6e6) ** 2
+    a = [_channel(p, rx, 0.3e-6, 0.0, 4e6, l2c=True, delay_m=g * extra[p]) for p in prns[:5]]
+    b = [_channel(p, rx, 0.3e-6, 0.0, 4e6, delay_m=extra[p]) for p in prns[:5]]
+    tie = twodev.estimate(a, b, 4e6, 4e6, sync=True)
+    joint = twodev.joint_channels(a, b, tie, 4e6, 4e6)
+
+    def worst(ionofree_on):
+        par = es.EstimatorParams(solver="ls", smoothing=False, velocity=False,
+                                 ionofree=ionofree_on)
+        sols = po.positions(joint, 4e6, 5.0, estimator=es.Estimator(4e6, par, 5.0))
+        return max(np.linalg.norm(s.ecef - rx) for s in sols), sols
+
+    single, _ = worst(False)
+    free, sols = worst(True)
+    assert single > 3.0
+    assert free < 0.5
+    assert all(po.is_if(p) for p in sols[-1].sats)
+    assert ionofree.noise_factor(1227.6e6) == pytest.approx(2.98, abs=0.01)
+    assert po.sat_label(po.IF_ID + 7) == "G07 IF"
+
+
+def test_ionofree_pairs_only_gps():
+    from gnsslab import ionofree
+    ids = [5, po.L2C_ID + 5, 7, po.GAL_ID + 3, po.L5_ID + 9, 9, po.L2C_ID + 11]
+    assert ionofree.pairs(ids) == [(5, po.L2C_ID + 5), (9, po.L5_ID + 9)]

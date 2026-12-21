@@ -55,6 +55,12 @@ HackRF computes alone, as before.
 
 ## Synchronised HackRFs (`--sync`)
 
+Two modes, chosen by one option: **free-running** (default, no cable, crystal
+difference estimated from the signals) and **synchronised** (`--sync`, common clock).
+Both for recordings (`gnsslab pos A --second B --sync`) and live
+(`gnsslab live … --second-system … --sync`).
+
+
 With CLKOUT of one HackRF on CLKIN of the other both run on the same crystal. Then
 δ = 0 by construction and only the constant Δ0 is estimated. If the epoch values do
 not stay constant, the tie says so ("probably not synchronised") and is not used.
@@ -185,3 +191,40 @@ came out at +10 m (33 ns) with the second HackRF – Galileo is received by B on
 - Not yet in the user interface (command line only).
 - No ionosphere-free combination yet, and no cross-band guard check (L1 against
   L2C/L5 of the same satellite) – the obvious next steps with two bands.
+
+## Ionosphere-free combination (`--iono-free`)
+
+A GPS satellite received on L1 by one HackRF and on L2C (or L5) by the other gives
+its ionospheric delay away: the delay is (f_L1/f)² times larger on the lower band.
+With `--iono-free` (for `gnsslab pos` and `gnsslab live`) each such satellite
+becomes one measurement
+
+    P_IF = (γ·P1 − P2) / (γ − 1),   γ = (f_L1 / f2)²   (2.55 for L2, 1.79 for L5)
+
+formed on the satellite times after each band's own clock correction (T_GD, ISC),
+with the orbit of the L1 message and no ionosphere model (`gnsslab/ionofree.py`,
+satellite id `G28 IF`). The two single-band rows of that satellite are left out;
+satellites seen on one band only stay as they are. The receiver clock of the
+combined rows differs from that of the single-band rows by the hardware delays of
+both bands – one more unknown ("bias of these rows"). The price is noise: about
+3× that of one signal for L1/L2C (2.6× for L1/L5), and the same for multipath;
+the filter weights the rows accordingly. Only GPS for now; Galileo E1/E5 and
+BeiDou B1C/B2a would work the same way.
+
+**Result on the captured run (21 December 2026, 600 s, window site):**
+
+| | satellites | PDOP | horizontal (median / 95 %) |
+|---|---|---|---|
+| A + B GPS, single bands | 7 | 3.5 | 7.2 m / 20 m |
+| A + B GPS, 3 satellites ionosphere-free | 5 | 4.0 | 30 m / 102 m |
+| A + B GPS + Galileo, single bands | 10 | 2.7 | 9.3 m / 15 m |
+| A + B GPS + Galileo, ionosphere-free | 8 | 3.0 | 36 m / 53 m |
+
+Worse, and for a plain reason: what the ionosphere model left on L1 was only
+−1 to +6 m (from the L2C − L1 residuals of the three satellites on both bands),
+while the code noise and multipath of each band at the window scatter by 3–6 m –
+tripled by the combination. Two satellites fewer and one unknown more add to it.
+So the option stays off by default. It pays off where the ionosphere is large
+against the noise: at noon and in high solar activity, in a magnetic storm, at an
+antenna with a clear view, or later with carrier phases.
+

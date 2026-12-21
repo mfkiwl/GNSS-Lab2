@@ -136,8 +136,10 @@ recordings work too.
   1.2 m instead of 14 m; two live runs of 10 min, the second captured: PDOP
   21 → 2.7, 95 % of the errors 30 m → 15 m; tie over 60 s and a remaining offset
   per epoch, after a crystal still warming up made the first run drift). Open:
-  a surveyed reference (the median of about 8 m is common to all signals), the
-  ionosphere-free combination and a cross-band guard check
+  a surveyed reference (the median of about 8 m is common to all signals); the
+  ionosphere-free combination (`--iono-free`) is built but at the window site worse
+  (30 m instead of 7 m: the unmodelled ionosphere of 1–6 m is smaller than the
+  tripled noise) – to be tried outdoors or in a storm and a cross-band guard check
   (same satellite on two bands), the user interface, `--sync` with a real clock
   cable (only synthetic so far).
 * **Own ADS-B reception (wish list):** decode 1090 MHz with the HackRF as a

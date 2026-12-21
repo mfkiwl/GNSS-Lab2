@@ -1657,6 +1657,12 @@ VDOP {z['dop']['vdop']:.1f}  TDOP {z['dop']['tdop']:.1f}
     isb = [l.isb_m for l in sols if l.isb_m is not None]
     if est is not None and est.lo_hz is not None:
         print(f"  local oscillator off by {est.lo_hz:+.1f} Hz (code−carrier drift, corrected)")
+    if est is not None and est.par.ionofree:
+        n_if = [sum(1 for p in l.sats if po.is_if(p)) for l in sols]
+        print(f"  ionosphere-free: {max(n_if, default=0)} GPS satellites on two bands combined "
+              f"(median {float(np.median(n_if)) if n_if else 0:.0f} per epoch)"
+              + (f", bias of these rows {est.isb_if:+.1f} m" if est.isb_if is not None else "")
+              + ("" if max(n_if, default=0) else " – none on both bands"))
     if isb:
         print(f"  GPS–Galileo bias (receiver, after GGTO): {np.mean(isb):+.1f} m "
               f"= {np.mean(isb) / 0.299792458:+.1f} ns, spread {np.std(isb):.1f} m")
@@ -1730,22 +1736,29 @@ def _estimator_options(p) -> None:
                    help="no Doppler velocity and clock drift")
     p.add_argument("--dynamics", choices=("static", "walk", "car"), default="static",
                    help="motion model of the Kalman filter (default static)")
+    p.add_argument("--iono-free", action="store_true",
+                   help="stage 16: a GPS satellite received on L1 and on L2C or L5 (two "
+                        "HackRFs) is used as one ionosphere-free measurement – no model "
+                        "needed, but about 3× the noise")
 
 
 def _estimator_params(args, offset_hz: float = 0.0):
     from .estimation import EstimatorParams
     return EstimatorParams(solver=args.solver, smoothing=not args.no_smoothing,
                            velocity=not args.no_velocity, dynamics=args.dynamics,
-                           carrier_offset_hz=offset_hz)
+                           carrier_offset_hz=offset_hz,
+                           ionofree=getattr(args, "iono_free", False))
 
 
 def _estimator(args, fs: float, offset_hz: float = 0.0, iono_sigma: float = 0.0):
     from .estimation import Estimator, EstimatorParams
-    if args.solver == "ls" and args.no_smoothing and args.no_velocity:
+    if args.solver == "ls" and args.no_smoothing and args.no_velocity \
+            and not getattr(args, "iono_free", False):
         return None                       # exactly stage 4
     par = EstimatorParams(solver=args.solver, smoothing=not args.no_smoothing,
                           velocity=not args.no_velocity, dynamics=args.dynamics,
-                          carrier_offset_hz=offset_hz, iono_sigma_zenith=iono_sigma)
+                          carrier_offset_hz=offset_hz, iono_sigma_zenith=iono_sigma,
+                          ionofree=getattr(args, "iono_free", False))
     return Estimator(fs, par, args.interval)
 
 
@@ -1864,6 +1877,8 @@ def _two_device_report(rx, args, zz) -> None:
     print("Second HackRF: " + t.text().split(": ", 1)[1]
           + (f", {rx.tie.restarts} restarts" if rx.tie.restarts else "")
           + f"; satellites in the last epoch: {used} of the second HackRF"
+          + (f"; ionosphere-free rows: {rx.estimator.if_pairs}" if rx.estimator.par.ionofree
+             else "")
           + (f"; remaining offset {rx.estimator.dev:+.1f} m" if rx.estimator.dev is not None
              else ""))
     ppm = zz.get("clock_drift_ppm")

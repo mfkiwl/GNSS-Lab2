@@ -184,6 +184,8 @@ def satellite_position(eph: dict, t: float) -> np.ndarray:
     if eph.get("system") in ("l5", "l2c"):            # stages 10, 15: CNAV
         from . import cnav
         return cnav.satellite_position(eph, t)
+    if eph.get("system") == "gps_if":                 # stage 16: orbit of the L1 message
+        return satellite_position(eph["base"], t)
     a = eph["sqrt_a"] ** 2
     tk = nav._time_diff(t, eph["toe"])
     e = eph["e"]
@@ -249,11 +251,12 @@ B2A_ID = 1000         # BeiDou Cn on B2a = B2A_ID + n (stage 10), in the L5 band
 E5B_ID = 1100         # Galileo En on E5b = E5B_ID + n (stage 14), in the E5b band
 B2B_ID = 1200         # BeiDou Cn on B2b = B2B_ID + n (stage 14), in the E5b band
 L2C_ID = 1300         # GPS PRN n on L2C = L2C_ID + n (stage 15) – a band of its own
+IF_ID = 1400          # GPS PRN n, ionosphere-free from two bands = IF_ID + n (stage 16)
 # GNSS whose receiver bias against GPS can be estimated, and the field that holds it
-ISB_SYSTEMS = ("galileo", "beidou", "b1i", "glonass", "e5a", "b2a", "e5b", "b2b")
+ISB_SYSTEMS = ("galileo", "beidou", "b1i", "glonass", "e5a", "b2a", "e5b", "b2b", "gps_if")
 ISB_FIELD = {"galileo": "isb_m", "beidou": "isb_bds_m", "b1i": "isb_b1i_m",
              "glonass": "isb_glo_m", "e5a": "isb_e5a_m", "b2a": "isb_b2a_m",
-             "e5b": "isb_e5b_m", "b2b": "isb_b2b_m"}
+             "e5b": "isb_e5b_m", "b2b": "isb_b2b_m", "gps_if": "isb_if_m"}
 
 
 def sat_id(system: str, prn: int) -> int:
@@ -264,6 +267,8 @@ def sat_id(system: str, prn: int) -> int:
 
 def sat_label(i: int) -> str:
     """Readable name of a satellite id: 'E11', 'G05', 'S121', 'C30' or 'R+03'."""
+    if i > IF_ID:
+        return f"G{i - IF_ID:02d} IF"
     if i > L2C_ID:
         return f"G{i - L2C_ID:02d} L2C"
     if i > B2B_ID:
@@ -331,10 +336,17 @@ def is_b2b(i: int) -> bool:
 
 
 def is_l2c(i: int) -> bool:
-    return i > L2C_ID
+    return L2C_ID < i <= IF_ID
+
+
+def is_if(i: int) -> bool:
+    """Ionosphere-free combination of two bands (stage 16)."""
+    return i > IF_ID
 
 
 def system_of(i: int) -> str:
+    if is_if(i):
+        return "gps_if"
     if is_l2c(i):
         return "l2c"
     if is_b2b(i):
@@ -585,6 +597,7 @@ class Solution:
     isb_e5b_m: Optional[float] = None       # estimated bias of Galileo E5b × c [m]
     isb_b2b_m: Optional[float] = None       # estimated Galileo E5b–BeiDou B2b bias × c [m]
     dev_m: Optional[float] = None           # stage 16: remaining offset of the second HackRF [m]
+    isb_if_m: Optional[float] = None        # stage 16: bias of the ionosphere-free rows [m]
     integrity: Optional[dict] = None        # stage 6D: EGNOS protection levels (HPL/VPL)
 
     @property
@@ -631,6 +644,7 @@ class Corrections:
     isb_b2a_m: float = 0.0    # bias added to BeiDou B2a pseudoranges when not estimated [m]
     isb_e5b_m: float = 0.0    # bias added to Galileo E5b pseudoranges when not estimated [m]
     isb_b2b_m: float = 0.0    # bias added to BeiDou B2b pseudoranges when not estimated [m]
+    isb_if_m: float = 0.0     # stage 16: bias of the ionosphere-free GPS pseudoranges [m]
     bdgim: Optional[dict] = None              # stage 7: BDGIM α1–α9 (BeiDou ionosphere)
     b1i_iono: Optional[dict] = None           # stage 7 step 7: BeiDou Klobuchar (D1)
     nequick: Optional[dict] = None            # Galileo ai0, ai1, ai2 for NeQuick G
@@ -687,7 +701,7 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
         az, el = azimuth_elevation(x, sat)
         if corr.troposphere:
             delay += troposphere(el, lla[2])
-        if corr.ionosphere:
+        if corr.ionosphere and eph.get("system") != "gps_if":   # stage 16: free of it
             g = None
             if corr.sbas is not None:           # EGNOS grid where it covers the pierce point
                 g = corr.sbas.iono(lla[0], lla[1], az, el, tsv)
@@ -799,7 +813,7 @@ def _estimate_isb(meas: List[Tuple[int, float]], corr: Corrections) -> Tuple[boo
         use = {e: cnt[e] >= 1 and n - cnt[e] >= 1 for e in ISB_SYSTEMS}
     elif corr.isb == "auto":
         use = {e: cnt[e] >= 2 and n - cnt[e] >= 2 for e in ISB_SYSTEMS}
-        for e in ("b2b", "e5b", "b2a", "e5a", "b1i", "beidou", "galileo"):
+        for e in ("gps_if", "b2b", "e5b", "b2a", "e5a", "b1i", "beidou", "galileo"):
             if n < 5 + sum(use.values()):
                 use[e] = False
     else:
@@ -870,7 +884,7 @@ def solve(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
                         isb_bds_m=bias.get("beidou"), isb_b1i_m=bias.get("b1i"),
                         isb_e5a_m=bias.get("e5a"), isb_b2a_m=bias.get("b2a"),
                         isb_e5b_m=bias.get("e5b"), isb_b2b_m=bias.get("b2b"),
-                        dev_m=bias.get("device"))
+                        dev_m=bias.get("device"), isb_if_m=bias.get("gps_if"))
     return None
 
 

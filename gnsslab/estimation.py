@@ -84,6 +84,7 @@ class EstimatorParams:
     q_accel: Optional[float] = None   # overrides the value from `dynamics`
     q_bias: float = 1.0               # clock error noise [m²/s]
     q_drift: float = 0.1              # clock drift random walk [m²/s³]
+    ionofree: bool = False            # stage 16: GPS on two bands → ionosphere-free rows
     sigma_code: float = 5.0           # raw pseudorange at cn0_ref [m]
     sigma_smoothed: float = 1.5       # smoothed pseudorange at cn0_ref [m]
     sigma_rate: float = 0.3           # pseudorange rate at cn0_ref [m/s]
@@ -300,7 +301,8 @@ class Ekf:
             rows.append(h)
             z.append(C * (t_rx - tsv))
             pred.append(g.model + x[6])
-            var = (f * (par.sigma_smoothed if smoothed else par.sigma_code)) ** 2
+            var = (f * (par.sigma_smoothed if smoothed else par.sigma_code)
+                   * ephs[prn].get("if_noise", 1.0)) ** 2       # stage 16: IF rows noisier
             if par.iono_sigma_zenith > 0:
                 from .spaceweather import slant_factor
                 var += (par.iono_sigma_zenith * slant_factor(g.el)
@@ -409,6 +411,9 @@ class Estimator:
         self._dev_n = 0
         self.dev_n = 30
         self.dev_jump_m = 100.0
+        self.isb_if: Optional[float] = None       # bias of the ionosphere-free rows [m]
+        self._isb_if_n = 0
+        self.if_pairs = 0                         # satellites combined in the last epoch
 
     def reset(self) -> None:
         self.initialized = False
@@ -458,6 +463,30 @@ class Estimator:
                 continue
             n = min((v[1] if v else 0) + 1, int(self.par.lo_tau))
             self.lo_dev[dev] = [r if v is None else v[0] + (r - v[0]) / n, n]
+
+    def _ionofree(self, snapshot, raw, smooth, rates, ephs, device, t_rx, corr, mask_deg, s):
+        """Stage 16: every GPS satellite seen on L1 and on L2C/L5 becomes one
+        ionosphere-free row (ionofree.combine); the snapshot is solved again
+        with them. The measurements of the second HackRF carry the remaining
+        offset of the tie already (self.dev)."""
+        from . import ionofree
+        shift = self.dev / C if self.dev is not None else 0.0
+        raw_c = {p: (t + (shift if p in device else 0.0),) for p, t in raw.items()}
+        comb, ephs_if, done = ionofree.combine(raw_c, ephs)
+        self.if_pairs = len(done)
+        if not done:
+            return snapshot, raw, smooth, rates, ephs
+        raw = {p: v[0] for p, v in comb.items()}
+        smooth, _, _ = ionofree.combine(smooth, ephs)
+        rates = dict(rates)
+        for p1, p2, i in done:
+            if p1 in rates:
+                rates[i] = rates.pop(p1)            # the L1 Doppler (no ionosphere in it)
+            rates.pop(p2, None)
+        left = [p for p in device if p in raw]
+        snapshot = po.solve(list(raw.items()), ephs_if, t_rx, corr, mask_deg, sample=s,
+                            device=left) if len(raw) >= 4 else None
+        return snapshot, raw, smooth, rates, ephs_if
 
     def lo_of(self, device: int) -> Optional[float]:
         """Oscillator error of a HackRF [Hz]; a second one without its own estimate
@@ -523,6 +552,9 @@ class Estimator:
                 if p in smooth:
                     t, sm, cn = smooth[p]
                     smooth[p] = (t + self.dev / C, sm, cn)
+        if par.ionofree:
+            snapshot, raw, smooth, rates, ephs = self._ionofree(
+                snapshot, raw, smooth, rates, ephs, device, t_rx, corr, mask_deg, s)
         if snapshot is not None and snapshot.isb_m is not None:
             # the inter-system bias is a hardware constant: running mean (last 100 epochs)
             self._isb_n = min(self._isb_n + 1, 100)
@@ -532,6 +564,10 @@ class Estimator:
             self._isb_bds_n = min(self._isb_bds_n + 1, 100)
             self.isb_bds = snapshot.isb_bds_m if self.isb_bds is None else \
                 self.isb_bds + (snapshot.isb_bds_m - self.isb_bds) / self._isb_bds_n
+        if snapshot is not None and snapshot.isb_if_m is not None:
+            self._isb_if_n = min(self._isb_if_n + 1, 100)
+            self.isb_if = snapshot.isb_if_m if self.isb_if is None else \
+                self.isb_if + (snapshot.isb_if_m - self.isb_if) / self._isb_if_n
         if snapshot is not None and snapshot.isb_b1i_m is not None:
             self._isb_b1i_n = min(self._isb_b1i_n + 1, 100)
             self.isb_b1i = snapshot.isb_b1i_m if self.isb_b1i is None else \
@@ -547,11 +583,11 @@ class Estimator:
                 self.isb_b2b = d if self.isb_b2b is None else \
                     self.isb_b2b + (d - self.isb_b2b) / self._isb_b2b_n
         if (self.isb is not None or self.isb_bds is not None or self.isb_b1i is not None
-                or self.isb_b2b is not None) and corr.isb != "fixed":
+                or self.isb_b2b is not None or self.isb_if is not None) and corr.isb != "fixed":
             # the filter has no bias states: it uses the averaged estimates
             corr_f = po.replace(corr, isb="fixed", isb_m=self.isb or 0.0,
                                 isb_bds_m=self.isb_bds or 0.0, isb_b1i_m=self.isb_b1i or 0.0,
-                                isb_b2b_m=self.isb_b2b or 0.0)
+                                isb_b2b_m=self.isb_b2b or 0.0, isb_if_m=self.isb_if or 0.0)
         else:
             corr_f = corr
         if snapshot is not None and rates:
@@ -597,6 +633,7 @@ class Estimator:
             sol.isb_bds_m = self.isb_bds
             sol.isb_b1i_m = self.isb_b1i
             sol.dev_m = self.dev
+            sol.isb_if_m = self.isb_if
         if sol is not None and snapshot is not None:
             far = np.linalg.norm(sol.ecef - snapshot.ecef) > par.reinit_m
             self.diverged = self.diverged + 1 if far else 0
