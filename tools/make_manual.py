@@ -171,6 +171,11 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
                "one position from both; free-running clocks tied by the signals or a "
                "common clock; guard compares a satellite on two bands",
               c("pos A --second B") + ", " + c("live --second-system") + ", tab 6"],
+        ["17", "Galileo E6 (1278.75 MHz) and the High Accuracy Service: HAS corrections "
+               "(orbit, clock, code biases) received on E6 and applied to the L1/E1 "
+               "position, also live from a second HackRF",
+              c("record --band e6") + ", " + c("has") + ", " + c("pos --has") + ", "
+              + c("live --second-system e6")],
     ], [10, 60, 30]))
 
     # ---------------------------------------------------------------- 2
@@ -294,7 +299,10 @@ gnsslab live --system both                      # live with the HackRF"""))
       "enlarges a plot; the positions of the splitters are kept. The third row of "
       "options adds a <i>Second HackRF</i> (stage 16, chapter 7): its band, its serial "
       "number (for a replay its recording), <i>Common clock (sync)</i> and "
-      "<i>Ionosphere-free</i>; its satellites appear with “(B)”.</p>")
+      "<i>Ionosphere-free</i>; its satellites appear with “(B)”. Its last band, "
+      "<i>E6 band: Galileo HAS corrections</i> (stage 17), makes it a source of HAS "
+      "corrections: satellites that use them show <i>HAS</i> in the OSNMA/EGNOS "
+      "column.</p>")
     a(figure(shots, "tab6_live.png", "Tab 6: live operation (replay of a synthetic recording)"))
     a(PAGE + "<h3>Tabs 2–5 during a live run</h3>")
     a("<p>With the first live run tabs 2–5 get a switch <i>Recording | Live</i>. The live "
@@ -406,6 +414,18 @@ gnsslab guard spoof.bin --fs 2M"""))
     --second-system both --second-serial 2f566163     # live, two HackRFs
 gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
     --second b_l1.bin --second-system both            # two recordings"""))
+    a("<h3>HAS corrections from a second HackRF (stage 17)</h3>")
+    a("<p>With " + c("--second-system e6") + " the second HackRF receives Galileo E6 at "
+      "6 MS/s with a multi-band antenna and collects the High Accuracy Service "
+      "messages: clock corrections every 10 s, orbit corrections and code biases every "
+      "50 s, for about 25 GPS and 24 Galileo satellites. The first HackRF's position "
+      "(GPS L1 C/A, Galileo E1/E5b) applies them as soon as the first clock correction "
+      "is there; the end of the run tells how many messages came and how many "
+      "measurements were corrected. HAS is free and needs no registration; corrections "
+      "of decimetres matter only with a clear sky – indoors the code noise of a few "
+      "metres hides them.</p>")
+    a(pre("""gnsslab live --system both --serial 2f566163 \\
+    --second-system e6 --second-serial 2e517453       # live, HAS from E6"""))
     a(box("A first position needs about 30 s of navigation data per satellite. With a "
           "poor view of the sky (few satellites, C/N0 below 30 dB-Hz) it can take several "
           "minutes, and the position is less accurate (PDOP above 5)."))
@@ -516,6 +536,16 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
       "Only newer GPS satellites (Block IIR-M and later) send this signal, and a message lasts "
       "12 s: an ephemeris takes up to a minute. A multi-band antenna is needed. "
       "Synthetic test file: " + c("gnsslab synth FILE --l2c --locator JN58") + ".</p>")
+    a("<p><b>Galileo E6 and HAS.</b> " + c("gnsslab record FILE --band e6") + " records "
+      "12 MS/s at 1278.75 MHz (10 MHz filter); " + c("gnsslab has FILE") + " finds the "
+      "satellites (E6-C pilot), decodes the C/NAV pages (Viterbi, CRC-24Q), puts the "
+      "Reed-Solomon coded pages of several satellites together and reads the HAS "
+      "message: mask, orbit, clock, code and phase biases. " + c("--json H.json")
+      + " keeps them; " + c("gnsslab pos L1FILE --has H.json") + " applies them to a "
+      "recording made at the same time (two HackRFs). A satellite is corrected only if "
+      "the HAS orbit refers to the ephemeris in use and orbit and clock are still "
+      "valid. The E6 codes are published by the EU for use in HAS software (source in "
+      + c("e6codes.py") + "). A multi-band antenna is needed.</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
@@ -655,6 +685,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage14_e5b.md"), "E5b band: Galileo E5b (I/NAV), BeiDou B2b (B-CNAV3)"],
         [c("stage15_l2c.md"), "GPS L2C (CM/CL codes, CNAV)"],
         [c("stage16_two_hackrfs.md"), "two HackRFs, one position: tie, ionosphere-free, two-band guard check"],
+        [c("stage17_e6.md"), "Galileo E6 and the High Accuracy Service (HAS): C/NAV, Reed-Solomon, corrections, live"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],
