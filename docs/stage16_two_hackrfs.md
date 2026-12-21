@@ -53,6 +53,24 @@ sample count and with it Δ: when the newest three values all leave the line by
 more than 30 m, the tie starts afresh from them. Until the tie is ready the first
 HackRF computes alone, as before.
 
+## In the user interface
+
+Tab *Live*, third row: **Second HackRF** switches it on. Next to it: the band and
+systems of the second HackRF, its serial number (or the last digits, as
+`hackrf_info` shows them; the first HackRF is then the other connected one),
+for a replay the recording of the second HackRF, **Common clock (sync)** and
+**Ionosphere-free**. The satellites of the second HackRF appear in the table with
+"(B)", its messages in the log with "B:", and the status line shows the tie
+("tying" / "tied": offset and crystal difference, restarts). The guard table holds
+the check "Same satellite, two bands". With two HackRFs the clock drift is not
+stored by the user interface (it belongs to one device; the command line stores
+it per serial number).
+
+Replay of the captured 16:18 run in the user interface (150 s, as fast as possible):
+tie −0.234 ppm, 4 L2C satellites of A and 8 of B, the two-band check "range within
+5 m, range rate within 0.6 m/s", Doppler check 0 Hz spread. Not yet run with the
+two HackRFs from the user interface.
+
 ## Synchronised HackRFs (`--sync`)
 
 Two modes, chosen by one option: **free-running** (default, no cable, crystal

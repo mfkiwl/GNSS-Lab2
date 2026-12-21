@@ -768,3 +768,48 @@ def test_gui_live_views_in_step_tabs(app, tmp_path):
     assert lp.pages[w.acq_tab][0].currentIndex() == 0 and w.acq_tab.results
     assert lp.pages[w.nav_tab][0].currentIndex() == 1
     w.close()
+
+
+def test_gui_live_second_hackrf(app, tmp_path):
+    """Stage 16 in the GUI: replay of two recordings made at the same time – L2C on
+    the first, L1 on the second HackRF; the second one's satellites appear with (B)
+    and the status line names the tie."""
+    from PySide6 import QtCore
+    from gnsslab import gui
+    from gnsslab.gui import MainWindow
+    a, b = str(tmp_path / "a_l2.bin"), str(tmp_path / "b_l1.bin")
+    generate_file(a, Scenario(fs=4e6, fc=1227.6e6, ppm=0.5, seed=7, sats=[
+        SatSignal(prn=7, system="l2c", doppler=1200, code_phase=1000, cn0=46)]), 1.5)
+    generate_file(b, Scenario(fs=4e6, fc=1575.42e6, ppm=0.5, seed=8, sats=[
+        SatSignal(prn=9, doppler=-800, code_phase=2000, cn0=46)]), 1.5)
+    assert gui._band_setup(("gps", "galileo"))[:2] == (4e6, 1575.42e6)
+    assert gui._band_setup(("l2c",))[:2] == (4e6, 1227.6e6)
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    w.file.setText(a)
+    w.file_changed()
+    w.fs.setValue(4.0)
+    lt = w.live_tab
+    lt.source.setCurrentIndex(2)
+    lt.systems.setCurrentIndex(next(n for n, (_, s) in enumerate(gui.STEP_SYSTEMS)
+                                    if s == ("l2c",)))
+    lt.wide_on.setChecked(False)
+    lt.sbas_on.setChecked(False)
+    lt.second_on.setChecked(True)
+    assert lt.second_file.isEnabled() and lt.sync_on.isEnabled()
+    lt.second_systems.setCurrentIndex(0)                 # GPS
+    lt.second_file.setText(b)
+    lt.start()
+    assert not lt.second_on.isEnabled()
+    t = time.time()
+    while lt.worker is not None and time.time() - t < 300:
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(10):
+        app.processEvents()
+    assert lt.worker is None and lt.second_on.isEnabled()
+    names = sorted(lt.table.item(r, 0).text() for r in range(lt.table.rowCount()))
+    assert names == ["9 (B)", "G07 L2C"], names
+    assert "second HackRF" in lt.status.text()
+    log = w.log_view.toPlainText()
+    assert "Second recording:" in log and "B: satellite search" in log
+    w.close()

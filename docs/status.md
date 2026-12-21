@@ -142,8 +142,9 @@ recordings work too.
   tripled noise) – to be tried outdoors or in a storm; the guard check of the same
   satellite on two bands (`band_pair`) is built, measured on the capture (range
   within 17 m, range rate within 5 m/s) and found a synthetic L1 spoofer 100 m
-  away – not yet run live; the user interface, `--sync` with a real clock
-  cable (only synthetic so far).
+  away – not yet run live; the user interface has it since 21 December 2026 (tab
+  Live, replay of the capture checked, not yet with the HackRFs); `--sync` with a
+  real clock cable (only synthetic so far).
 * **Own ADS-B reception (wish list):** decode 1090 MHz with the HackRF as a
   local jamming/spoofing indicator next to the online aircraft data. All
   hardware is on hand: a second HackRF, a SAWbird+ ADS-B filter/LNA and a

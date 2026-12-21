@@ -3088,7 +3088,8 @@ class LiveReceiver:
             "almanacs": self.almanac.systems(),
             "first_fix_s": self.first_fix_s,
             "note": self.note,
-            "messages": self._new,
+            # the second HackRF's messages too (its own state() is never asked for)
+            "messages": self._new + (self.partner._new if self.partner is not None else []),
             "solution": None, "summary": None, "points": [],
             "iono_received": self.iono is not None and self.iono != self.cache.iono_utc
             if self.par.cache else self.iono is not None,
@@ -3104,6 +3105,8 @@ class LiveReceiver:
             if self.d2.geos or self.d2.grid else None,
         }
         self._new = []
+        if self.partner is not None:
+            self.partner._new = []
         if self.detail is not None:
             views, sid = self.detail
             try:

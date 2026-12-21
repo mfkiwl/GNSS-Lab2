@@ -291,6 +291,19 @@ PRN_RANGE = {"gps": (1, 32), "galileo": (1, 36), "beidou": (19, 58), "glonass": 
              "e5b": (1, 36), "b2b": (19, 58), "l2c": (1, 32)}
 
 
+def _band_setup(systems: tuple) -> tuple:
+    """(sample rate, centre, filter) of a HackRF receiving these systems live
+    (stage 16: the second HackRF; L1 at 4 MS/s)."""
+    if systems == ("glonass",):
+        from . import glonass as glo
+        return glo.FS_BAND, glo.F_CENTER, glo.FILTER_HZ
+    if systems[0] in OWN_BANDS:
+        if systems[0] in L2_BAND:
+            return 4e6, live.CARRIER[systems[0]], None
+        return live.L5_LIVE_FS, live.CARRIER[systems[0]], live.L5_LIVE_FILTER
+    return 4e6, F_L1, None
+
+
 def _band_offset(system: str, fc: float) -> float:
     """Carrier minus centre of the recording. GLONASS: its band file lies on
     1601.71875 MHz; a centre left at L1 is taken to mean exactly that."""
@@ -2575,12 +2588,63 @@ class LiveTab(QtWidgets.QWidget):
             "3 m/s without any other position finding. Leave it off in a car or when walking.")
         opts.addWidget(self.fixed_on)
         opts.addStretch(1)
+        # stage 16: a second HackRF on another band, one position from both
+        two = QtWidgets.QHBoxLayout()
+        self.second_on = QtWidgets.QCheckBox("Second HackRF")
+        self.second_on.setChecked(settings.value("live/second", "false") in ("true", True))
+        self.second_on.setToolTip(
+            "stage 16: a second HackRF receives another band at the same time (e.g. L2C on "
+            "the multi-band antenna and L1/E1 on another one); one position from both. "
+            "Each HackRF keeps its own clock: the second stream is tied to the first by the "
+            "signals (start offset and crystal difference), no cable needed. The guard "
+            "compares a GPS satellite received on both bands.")
+        self.second_systems = QtWidgets.QComboBox()
+        self.second_systems.addItems([n for n, _ in self.SYSTEMS])
+        self.second_systems.setCurrentIndex(int(settings.value("live/second_systems", 2)))
+        self.second_systems.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.second_systems.setMinimumContentsLength(22)
+        self.second_systems.setToolTip("band and systems of the second HackRF")
+        self.second_serial = QtWidgets.QLineEdit(settings.value("live/second_serial", ""))
+        self.second_serial.setPlaceholderText("serial of the 2nd HackRF")
+        self.second_serial.setMaximumWidth(170)
+        self.second_serial.setToolTip("which HackRF is the second one: its serial number or "
+                                      "its last digits (hackrf_info); the first one is the "
+                                      "other connected HackRF. Live only.")
+        self.second_file = QtWidgets.QLineEdit(settings.value("live/second_file", ""))
+        self.second_file.setPlaceholderText("recording of the 2nd HackRF (replay)")
+        self.second_file.setToolTip("replay: the recording of the second HackRF, made at the "
+                                    "same time as the chosen one (sample rate from its "
+                                    ".rec.json, else the band's default)")
+        self.second_browse = QtWidgets.QPushButton("…")
+        self.second_browse.setMaximumWidth(32)
+        self.second_browse.clicked.connect(self._choose_second)
+        self.sync_on = QtWidgets.QCheckBox("Common clock (sync)")
+        self.sync_on.setChecked(settings.value("live/sync", "false") in ("true", True))
+        self.sync_on.setToolTip(
+            "both HackRFs run on one clock (CLKOUT of one on CLKIN of the other): only the "
+            "start offset is estimated; if the clocks still drift apart the tie says so and "
+            "is not used. A PortaPack with TCXO may already use CLKIN – check before "
+            "connecting a cable. Without it the crystal difference is estimated.")
+        self.ionofree_on = QtWidgets.QCheckBox("Ionosphere-free")
+        self.ionofree_on.setChecked(settings.value("live/ionofree", "false") in ("true", True))
+        self.ionofree_on.setToolTip(
+            "a GPS satellite received on L1 and on L2C or L5 becomes one ionosphere-free "
+            "measurement – no model needed, but about 3× the noise. At a window site it "
+            "made the position worse (30 m instead of 7 m); try it with a clear sky.")
+        for w in (self.second_on, self.second_systems, self.second_serial, self.second_file,
+                  self.second_browse, self.sync_on, self.ionofree_on):
+            two.addWidget(w)
+        two.addStretch(1)
+        self.second_on.toggled.connect(self._second_toggled)
+        self._second_toggled(self.second_on.isChecked())
         self._narrow = None                    # sample rate and centre before the checkbox
         self.wide_on.toggled.connect(self._wide_toggled)
         head.addStretch(1)
         head.addWidget(self.button)
         lay.addLayout(head)
         lay.addLayout(opts)
+        lay.addLayout(two)
         note = _note("Live operation: search, tracking, navigation data and position run "
                      "continuously. HackRF gain as in the tab “1 · Recording”; receive only. "
                      "Without cached ephemerides the first position takes 30–40 s.")
@@ -2719,6 +2783,60 @@ class LiveTab(QtWidgets.QWidget):
         lay.addWidget(split, 1)
         _sky(self.p_sky, {})
 
+    def _second_toggled(self, on: bool) -> None:
+        for w in (self.second_systems, self.second_serial, self.second_file,
+                  self.second_browse, self.sync_on, self.ionofree_on):
+            w.setEnabled(on)
+
+    def _choose_second(self) -> None:
+        start = self.second_file.text().strip() or self.main.file.text().strip()
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Recording of the second HackRF", os.path.dirname(os.path.expanduser(start))
+            if start else str(Path.home()))
+        if path:
+            self.second_file.setText(path)
+
+    def _second_receiver(self, kind: int, lp, speed: float, fmt: str, par=None):
+        """Stage 16: the receiver of the second HackRF (it tracks and decodes; the first
+        one computes the joint position). Returns (receiver, serial of the first HackRF
+        or None)."""
+        import dataclasses
+        from . import drift
+        chosen = tuple(self.SYSTEMS[self.second_systems.currentIndex()][1])
+        fs, fc, bw = _band_setup(chosen)
+        first = None
+        serial = None
+        if kind == 0:
+            found = hackrf.serials()
+            serial = hackrf.resolve_serial(self.second_serial.text().strip(), found)
+            rest = [x for x in found if x != serial]
+            if len(rest) != 1:
+                raise ValueError("the second HackRF is …" + serial[-8:] + "; the first one "
+                                 "must be the only other connected HackRF (found: "
+                                 + ", ".join("…" + x[-8:] for x in found) + ")")
+            first = rest[0]
+            pb = hackrf.RecordParams(**{**par.__dict__, "fs": fs, "fc": fc, "bandwidth": bw,
+                                        "serial": serial})
+            src = live.HackRFSource(pb)
+            self.main.log("Second HackRF (receive only): " + " ".join(src.command))
+        else:
+            path = os.path.expanduser(self.second_file.text().strip())
+            if not path or not os.path.isfile(path):
+                raise ValueError("choose the recording of the second HackRF (made at the same "
+                                 "time as the first one)")
+            fs = self.main.file_fs(path) or fs
+            src = live.FileSource(path, fs, fmt, speed=speed)
+            self.main.log(f"Second recording: {path} ({fs / 1e6:g} MS/s, {fc / 1e6:.3f} MHz)")
+        prior = drift.start_offset(serial=serial) if serial else None
+        lpb = dataclasses.replace(
+            lp, fs=fs, systems=chosen, guard=False, spaceweather=False, label="B",
+            positioning=False, offset_prior=prior or None, osnma=False, sbas=False,
+            adsb=False, satstatus_file=None, satstatus_online=False, cache=lp.cache,
+            guard_params=dataclasses.replace(lp.guard_params),
+            estimator=dataclasses.replace(lp.estimator),
+            track=dataclasses.replace(lp.track))
+        return live.LiveReceiver(src, lpb), first
+
     def _wide_toggled(self, on: bool) -> None:
         """Wideband mode: show the real sample rate and centre (20 MS/s between L1
         and B1I) in the common fields; unchecking restores the previous values."""
@@ -2854,7 +2972,23 @@ class LiveTab(QtWidgets.QWidget):
         m.settings.setValue("live/satstatus", self.status_on.isChecked())
         m.settings.setValue("live/stationary", self.fixed_on.isChecked())
         m.settings.setValue("live/systems", self.systems.currentIndex())
+        second = self.second_on.isChecked()
+        m.settings.setValue("live/second", second)
+        m.settings.setValue("live/second_systems", self.second_systems.currentIndex())
+        m.settings.setValue("live/second_serial", self.second_serial.text().strip())
+        m.settings.setValue("live/second_file", self.second_file.text().strip())
+        m.settings.setValue("live/sync", self.sync_on.isChecked())
+        m.settings.setValue("live/ionofree", self.ionofree_on.isChecked())
         wide = self.wide_on.isChecked()
+        if second and wide:
+            QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "Second HackRF: switch off "
+                                          "wideband (B1I) – the split runs with one HackRF only.")
+            return
+        if second and tuple(self.SYSTEMS[self.second_systems.currentIndex()][1]) == \
+                tuple(self.SYSTEMS[self.systems.currentIndex()][1]):
+            QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "Second HackRF: choose another "
+                                          "band or other systems than for the first one.")
+            return
         m.settings.setValue("live/wide", wide)
         glonass = self.SYSTEMS[self.systems.currentIndex()][1] == ("glonass",)
         chosen = self.SYSTEMS[self.systems.currentIndex()][1]
@@ -2944,8 +3078,30 @@ class LiveTab(QtWidgets.QWidget):
                                               else "gps", e["fc"])
                                  if kind and e and not wide else 0.0))
         lp.guard_params.stationary = self.fixed_on.isChecked()
+        lp.estimator.ionofree = second and self.ionofree_on.isChecked()
         self._drift_origin = "live" if kind == 0 else e["file"]
-        self.worker = LiveWorker(live.LiveReceiver(source, lp), self)
+        rx_b = None
+        if second:
+            try:
+                rx_b, first = self._second_receiver(
+                    kind, lp, 1.0 if kind == 1 else 0.0, e["format"] if e else "cs8",
+                    par if kind == 0 else None)
+                if first is not None:            # the first HackRF: the other device
+                    # (nothing started yet: hackrf_transfer only runs from start())
+                    par = hackrf.RecordParams(**{**par.__dict__, "serial": first})
+                    source = live.HackRFSource(par, capture=cap, program=program)
+                    m.log("First HackRF: " + " ".join(source.command))
+            except (FileNotFoundError, ValueError) as ex:
+                QtWidgets.QMessageBox.warning(self, "GNSS-Lab", str(ex))
+                return
+        self._two = second
+        rx = live.LiveReceiver(source, lp)
+        if rx_b is not None:
+            rx.attach(rx_b, sync=self.sync_on.isChecked())
+            m.log("Two HackRFs: one position from both"
+                  + (" (common clock)" if self.sync_on.isChecked() else
+                     " (each with its own clock, tied by the signals)"))
+        self.worker = LiveWorker(rx, self)
         self.worker.state.connect(self.show_state)
         self.worker.finished.connect(self._finished)
         self.button.setText("Stop")
@@ -2953,6 +3109,8 @@ class LiveTab(QtWidgets.QWidget):
         self.systems.setEnabled(False)
         self.sbas_on.setEnabled(False)
         self.wide_on.setEnabled(False)
+        self.second_on.setEnabled(False)
+        self._second_toggled(False)
         self.text.setText("Running – satellite search …")
         self.last_state = None
         m.live_panels.begin(self.worker.rx)
@@ -2971,6 +3129,8 @@ class LiveTab(QtWidgets.QWidget):
         self.systems.setEnabled(True)
         self.sbas_on.setEnabled(True)
         self.wide_on.setEnabled(True)
+        self.second_on.setEnabled(True)
+        self._second_toggled(self.second_on.isChecked())
 
     # ---- display
     def show_state(self, z: dict):
@@ -2982,7 +3142,10 @@ class LiveTab(QtWidgets.QWidget):
         if "runtime_s" not in z:
             self.status.setText(z.get("error") or "finished")
             return
-        if (z["summary"] or {}).get("clock_drift_ppm") is not None:
+        if (z["summary"] or {}).get("clock_drift_ppm") is not None and not \
+                getattr(self, "_two", False):
+            # (two HackRFs: the drift belongs to one device – the command line stores it
+            # per serial; here it is left alone)
             store_drift(z["summary"]["clock_drift_ppm"], self._drift_origin, z["summary"])
         self.last_state = z
         parts = [f"{z['source']}: {z['runtime_s']:.0f} s"]
@@ -3000,6 +3163,15 @@ class LiveTab(QtWidgets.QWidget):
                    "no guard finding: " + times)
             parts.append(f"<span style='color:{_color('grey')}' title='{tip}'>{len(gl)} data "
                          f"gap{'s' if len(gl) > 1 else ''} bridged ({times})</span>")
+        if getattr(self, "_two", False):
+            tie = z.get("tie")
+            parts.append("second HackRF: " + ("waiting for the tie (5 epochs with "
+                                              "satellites of both)" if not tie else
+                                              ("tied: " if tie["ready"] else "tying: ")
+                                              + f"offset {tie['delta0_ms']:+.3f} ms, crystal "
+                                              f"{tie['rate_ppm']:+.3f} ppm"
+                                              + (f", {tie['restarts']} restart(s)"
+                                                 if tie["restarts"] else "")))
         if z["search_running"]:
             parts.append("satellite search running")
         if z.get("finished"):
@@ -3022,7 +3194,7 @@ class LiveTab(QtWidgets.QWidget):
         chans = z["channels"]
         self.table.setRowCount(len(chans))
         for i, k in enumerate(chans):
-            values = (_sat_name(k), k["state"],
+            values = (_sat_name(k) + (" (B)" if k.get("device") else ""), k["state"],
                       "–" if k["cn0"] is None else f"{k['cn0']:.1f}",
                       "–" if k["doppler"] is None else f"{k['doppler']:+.0f}",
                       "–" if k["lock"] is None else f"{k['lock']:.2f}",
@@ -3465,7 +3637,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "position, live operation, jamming/spoofing guard, OSNMA, space weather, "
             "aircraft as GNSS observers (online ADS-B data), the satellite status of "
             "signal and operators and checks for a fixed antenna and a second band, "
-            "two HackRFs for one position, free-running or synchronised (--sync; command line), "
+            "two HackRFs for one position, free-running or synchronised (tab Live), "
             "stage by stage.</p>"
             "<p><b>Receive only.</b> Synthetic signals are generated as files only "
             "and must never be transmitted.</p>"
