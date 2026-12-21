@@ -107,7 +107,8 @@ BANDS: Dict[str, Band] = {b.name: b for b in (
         Signal("BeiDou B3I", 1268.52e6, 10.23e6, "planned", "D1/D2"),
     )),
     Band("e6", "Galileo E6", 1278.75e6, 12e6, 10e6, (
-        Signal("Galileo E6-B/C", 1278.75e6, 5.115e6, "planned", "HAS corrections (C/NAV)"),
+        Signal("Galileo E6-B/C", 1278.75e6, 5.115e6, "planned",
+               "stage 17: E6-B/C tracked, C/NAV and HAS messages (gnsslab has); no position yet"),
     )),
 )}
 

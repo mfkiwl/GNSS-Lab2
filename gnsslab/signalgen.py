@@ -83,7 +83,10 @@ class SatSignal:
                                    # 1-ms B-CNAV3 symbols (nav_tow_s = GPS time);
                                    # "l2c" (GPS L2C, 1227.60 MHz, stage 15): code_phase in
                                    # slots of 1/1.023 µs, CM with CNAV symbols of 20 ms
-                                   # (nav_tow_s = GPS time) and the pilot CL in turns
+                                   # (nav_tow_s = GPS time) and the pilot CL in turns;
+                                   # "e6" (Galileo E6, 1278.75 MHz, stage 17): E6-B with
+                                   # 1-ms C/NAV symbols carrying HAS pages (nav_tow_s = GST)
+                                   # and E6-C with CS100, s = (e_B − e_C)/√2
 
 
 @dataclass
@@ -127,6 +130,9 @@ class Scenario:
 
 
 def carrier_of(system: str, prn: int = 0) -> float:
+    if system == "e6":
+        from .e6 import F_E6
+        return F_E6
     if system == "l2c":
         from .l2c import F_L2
         return F_L2
@@ -146,6 +152,9 @@ def carrier_of(system: str, prn: int = 0) -> float:
 
 
 def chip_rate_of(system: str) -> float:
+    if system == "e6":
+        from .e6 import F_CHIP as F_E6_CHIP
+        return F_E6_CHIP
     if system in ("l5", "e5a", "b2a", "e5b", "b2b"):
         from .l5 import F_CHIP as F_L5_CHIP
         return F_L5_CHIP
@@ -274,6 +283,20 @@ class Generator:
                 self.bits.append(b)
                 self.frame_lead.append(lead)
                 continue
+            if s.system == "e6":                          # C/NAV 1 ms (stage 17)
+                from . import has
+                n_sym = int(np.ceil(duration * 1000 * 1.01)) + 3
+                if s.nav_bits is not None:
+                    b = np.asarray(s.nav_bits, dtype=np.float32)
+                elif s.nav_tow_s is not None:
+                    # lead: ms since the start of the page at sample 0
+                    b, lead = has.encode_symbols(s.prn, s.nav_tow_s, n_sym)
+                else:
+                    r = np.random.default_rng(None if sz.seed is None else sz.seed * 100 + s.prn)
+                    b = r.choice(np.array([-1.0, 1.0], dtype=np.float32), n_sym)
+                self.bits.append(b)
+                self.frame_lead.append(lead)
+                continue
             if s.system in ("e5b", "b2b"):                # I/NAV 4 ms, B-CNAV3 1 ms (stage 14)
                 rate = 250 if s.system == "e5b" else 1000
                 n_sym = int(np.ceil(duration * rate * 1.01)) + 3
@@ -393,9 +416,12 @@ class Generator:
             elif s.system == "b2b":
                 from .b2b import code as b2b_code
                 self.codes.append(b2b_code(s.prn))
+            elif s.system == "e6":
+                from .e6 import code as e6_code, secondary_c
+                self.codes.append((e6_code(s.prn, "B"), e6_code(s.prn, "C"), secondary_c(s.prn)))
             else:
                 raise ValueError(f"unknown system {s.system!r} "
-                                 "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, l2c)")
+                                 "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, l2c, e6)")
         # jammers: own random generator so that the base noise stays unchanged
         self.rng_jam = np.random.default_rng(None if sz.seed is None else sz.seed + 7919)
 
@@ -500,6 +526,16 @@ class Generator:
                 bd = code[0][ci] * b2.SEC_DATA_SIGN[ms % 5] * bits[np.floor_divide(ms, 5) % len(bits)]
                 bp = code[1][ci] * code[2][ms % 100]
                 env = (bd + 1j * bp) / np.sqrt(2)
+                cycles = np.mod(self._carrier_cycles(i, tau), 1.0)
+                part = a * env * np.exp(1j * (2 * np.pi * cycles + s.carrier_phase))
+                sig += part * _window(tau, s.start_s, s.end_s)
+                continue
+            if s.system == "e6":
+                from . import e6 as e6m
+                ms = np.floor_divide(code_idx, e6m.CODE_LEN) + self.frame_lead[i]
+                ci = code_idx % e6m.CODE_LEN
+                env = (code[0][ci] * bits[ms % len(bits)] - code[1][ci] * code[2][ms % 100]) \
+                    / np.sqrt(2)
                 cycles = np.mod(self._carrier_cycles(i, tau), 1.0)
                 part = a * env * np.exp(1j * (2 * np.pi * cycles + s.carrier_phase))
                 sig += part * _window(tau, s.start_s, s.end_s)

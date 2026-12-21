@@ -119,9 +119,12 @@ class AcqParams:
         if self.system == "l2c":
             from . import l2c
             return l2c
+        if self.system == "e6":
+            from . import e6
+            return e6
         if self.system != "gps":
             raise ValueError(f"unknown system {self.system!r} "
-                             "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, l2c)")
+                             "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, l2c, e6)")
         return None
 
     @property
@@ -542,7 +545,7 @@ def acquire(iq: np.ndarray, par: AcqParams, start_sample: int = 0,
         doppler_profile={p: raw["profile"][i] for i, p in enumerate(prns)},
         start_sample=start_sample, surfaces=raw["surfaces"],
     )
-    if par.system in ("l5", "e5a", "b2a", "e5b", "b2b") and par.fine_doppler:
+    if par.system in ("l5", "e5a", "b2a", "e5b", "b2b", "e6") and par.fine_doppler:
         aligned_doppler(res, iq[:par.ms * samples_per_ms(par.fs)])
     check_plausibility(res, offset_hz, offset_source, offset_prior)
     res.compute_time = time.time() - t0

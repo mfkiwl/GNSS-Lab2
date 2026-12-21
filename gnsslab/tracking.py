@@ -151,6 +151,8 @@ class Track:
             return f"E{self.prn:02d} E5b"
         if self.system == "b2b":
             return f"C{self.prn:02d} B2b"
+        if self.system == "e6":
+            return f"E{self.prn:02d} E6"
         return f"E{self.prn:02d}" if self.system == "galileo" else f"PRN {self.prn}"
 
     def __len__(self):
@@ -834,6 +836,9 @@ def track_channel(path: str, start: ChannelStart, par: TrackParams) -> Track:
     elif start.system == "b2b":
         from .b2btracking import B2bTracker
         v = B2bTracker(reader, start, par, capacity=n_max)
+    elif start.system == "e6":
+        from .e6tracking import E6Tracker
+        v = E6Tracker(reader, start, par, capacity=n_max)
     elif start.system == "sbas":
         from .sbas import SbasTracker
         v = SbasTracker(reader, start, par, capacity=n_max)
@@ -912,7 +917,7 @@ def _key(system: str, prn: int) -> str:
         return f"bds{prn}"
     if system == "b1i":
         return f"b1i{prn}"
-    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "glonass", "sbas"):
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "e6", "glonass", "sbas"):
         return f"{system}_{prn}"              # two systems may have the same number
     return f"gal{prn}" if system == "galileo" else f"prn{prn}"
 

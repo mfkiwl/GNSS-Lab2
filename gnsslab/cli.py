@@ -2739,6 +2739,98 @@ def _rec_meta(path: str) -> dict:
         return {}
 
 
+def cmd_has(args):
+    """Stage 17: Galileo E6 – search, tracking of E6-B/E6-C, C/NAV pages and the
+    corrections of the High Accuracy Service (HAS)."""
+    import numpy as np
+    from . import acquisition as acq, e6, has, iq as iqm, tracking as tk
+    _check_file(args.file)
+    meta = _rec_meta(args.file)
+    if args.fs == 4e6:
+        args.fs = float(meta.get("fs") or e6.FS_BAND)
+    fc = float(meta.get("fc") or (args.fc if args.fc != F_L1 else e6.F_E6))
+    total = iqm.sample_count(args.file, args.format)
+    start = int(args.skip * args.fs)
+    end = total if args.duration is None else min(total, start + int(args.duration * args.fs))
+    print(f"Galileo E6 in {args.file}: {args.fs / 1e6:g} MS/s, centre {fc / 1e6:.3f} MHz, "
+          f"{(end - start) / args.fs:.0f} s")
+    if abs(fc - e6.F_E6) > 2e6:
+        sys.exit(f"the recording is not on the E6 band ({e6.F_E6 / 1e6:.2f} MHz, "
+                 f"'gnsslab record --band e6')")
+    x = iqm.read_iq(args.file, args.format, start, int(args.ms / 1000 * args.fs), remove_dc=True)
+    par = e6.acq_params(fs=args.fs, ms=args.ms, doppler_center=e6.F_E6 - fc)
+    res = acq.acquire(x, par, start_sample=start)
+    found = res.found()
+    print("  found: " + (", ".join(f"E{k.prn:02d} ({k.cn0_dbhz:.0f} dB-Hz)" for k in found)
+                         or "none") + f" ({res.compute_time:.1f} s)")
+    if not found:
+        return
+    tpar = tk.TrackParams(fs=args.fs, fmt=args.format, duration=(end - start) / args.fs)
+    tracks = tk.track_all(args.file, tk.starts_from_acq(res.as_dict()), tpar,
+                          processes=args.processes)
+    chans, col = has.decode(tracks)
+    masks: dict = {}
+    for tr, ch in zip(tracks, chans):
+        cn0 = tr.data["cn0"][np.isfinite(tr.data["cn0"])]
+        dummies = sum(1 for _, p in ch.pages if p is None)
+        print(f"  {tr.name}: {tr.status}, {np.median(cn0) if cn0.size else float('nan'):.1f} dB-Hz"
+              + (f", pilot from {tr.pilot_from_s:.1f} s" if tr.pilot_from_s is not None else "")
+              + f"; C/NAV pages {ch.crc_ok} (CRC failed {ch.crc_bad}), dummy {dummies}")
+    print(f"  HAS pages: {col.received}, dummy pages: {col.dummies}, "
+          f"messages completed: {len(col.messages)}")
+    out = {"stage": "has", "source": args.file, "channels": [], "messages": []}
+    for tr, ch in zip(tracks, chans):
+        out["channels"].append({"prn": tr.prn, "status": tr.status, "pages": ch.crc_ok,
+                                "crc_failed": ch.crc_bad,
+                                "dummy": sum(1 for _, p in ch.pages if p is None)})
+    for m in col.messages:
+        line = (f"    {m.t:6.1f} s  MID {m.mid:2d}, {m.k:2d} pages, "
+                f"{has.HASS.get(m.hass, '?')}, from " + " ".join(f"E{p:02d}" for p in m.prns))
+        item = {"t_s": round(m.t, 3), "mid": m.mid, "pages": m.k, "status": has.HASS.get(m.hass),
+                "satellites": list(m.prns), "hex": m.data.hex()}
+        if m.mt == 1:
+            try:
+                c = has.parse_mt1(m.data, masks)
+            except ValueError as e:
+                c, line = None, line + f" – unreadable: {e}"
+            if c is not None:
+                blocks = [n for n, f in zip(("mask", "orbit", "clock", "clock subset",
+                                             "code biases", "phase biases"), c.flags) if f]
+                line += f"; TOH {c.toh} s, mask {c.mask_id}, IOD set {c.iod_set}: " \
+                    + ", ".join(blocks) + (f" ({c.note})" if c.note else "")
+                item.update(toh=c.toh, mask_id=c.mask_id, iod_set=c.iod_set, blocks=blocks)
+                if c.mask:
+                    line += "\n      mask: " + "; ".join(
+                        f"{g.gnss} {len(g.prns)} satellites" for g in c.mask)
+                if c.orbit:
+                    r = np.array([v[1:] for v in c.orbit.values()])
+                    line += (f"\n      orbit: {len(r)} satellites, RMS radial "
+                             f"{np.sqrt(np.mean(r[:, 0] ** 2)):.2f} m, in-track "
+                             f"{np.sqrt(np.mean(r[:, 1] ** 2)):.2f} m, cross-track "
+                             f"{np.sqrt(np.mean(r[:, 2] ** 2)):.2f} m")
+                    item["orbit"] = {f"{g}{p}": v for (g, p), v in c.orbit.items()}
+                if c.clock:
+                    v = np.array([q for q in c.clock.values() if q is not None])
+                    line += (f"\n      clock: {len(c.clock)} satellites"
+                             + (f", RMS {np.sqrt(np.mean(v ** 2)):.2f} m" if v.size else "")
+                             + (f", {sum(q is None for q in c.clock.values())} 'do not use'"
+                                if any(q is None for q in c.clock.values()) else ""))
+                    item["clock"] = {f"{g}{p}": q for (g, p), q in c.clock.items()}
+                if c.code_bias:
+                    n = sum(len(v) for v in c.code_bias.values())
+                    line += f"\n      code biases: {n} values"
+                    item["code_bias"] = {f"{g}{p}": q for (g, p), q in c.code_bias.items()}
+                if c.phase_bias:
+                    n = sum(len(v) for v in c.phase_bias.values())
+                    line += f"\n      phase biases: {n} values"
+        print(line)
+        out["messages"].append(item)
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=1)
+        print(f"Result saved: {args.json}")
+
+
 def cmd_gaps(args):
     """Dropped samples (hackrf_transfer overruns) in a recording: find, optionally fill."""
     from . import gaps as gp
@@ -3250,6 +3342,15 @@ def build_parser() -> argparse.ArgumentParser:
     _estimator_options(p)
     _spaceweather_options(p)
     p.set_defaults(func=cmd_pos)
+
+    p = sub.add_parser("has", help="stage 17: Galileo E6 – C/NAV pages and HAS corrections")
+    _common_input(p)
+    p.add_argument("--skip", type=float, default=0.0, help="start after S seconds")
+    p.add_argument("--duration", type=float, default=None, help="use only S seconds")
+    p.add_argument("--ms", type=int, default=20, help="search length [ms] (default 20)")
+    p.add_argument("--processes", type=int, default=0, help="CPU cores (default: all)")
+    p.add_argument("--json", metavar="FILE", help="save pages and messages as JSON")
+    p.set_defaults(func=cmd_has)
 
     p = sub.add_parser("gaps", help="find dropped samples (hackrf_transfer overruns), fill them")
     _common_input(p)
