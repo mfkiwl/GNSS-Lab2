@@ -2606,13 +2606,15 @@ class LiveTab(QtWidgets.QWidget):
         self.second_systems.setMinimumContentsLength(22)
         self.second_systems.setToolTip("band and systems of the second HackRF")
         self.second_serial = QtWidgets.QLineEdit(settings.value("live/second_serial", ""))
-        self.second_serial.setPlaceholderText("serial of the 2nd HackRF")
-        self.second_serial.setMaximumWidth(170)
+        self.second_serial.setPlaceholderText("serial (last digits)")
+        self.second_serial.setMinimumWidth(150)
+        self.second_serial.setMaximumWidth(190)
         self.second_serial.setToolTip("which HackRF is the second one: its serial number or "
                                       "its last digits (hackrf_info); the first one is the "
                                       "other connected HackRF. Live only.")
         self.second_file = QtWidgets.QLineEdit(settings.value("live/second_file", ""))
-        self.second_file.setPlaceholderText("recording of the 2nd HackRF (replay)")
+        self.second_file.setPlaceholderText("2nd recording (replay)")
+        self.second_file.setMinimumWidth(190)
         self.second_file.setToolTip("replay: the recording of the second HackRF, made at the "
                                     "same time as the chosen one (sample rate from its "
                                     ".rec.json, else the band's default)")

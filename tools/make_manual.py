@@ -95,7 +95,7 @@ def content(shots: str) -> str:
 <h1 align="center" style="font-size: 30pt;">GNSS-Lab</h1>
 <p align="center" style="font-size: 15pt; color: {BLUE};">User manual</p>
 <p align="center">GNSS software receiver for HackRF One IQ data<br>
-GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF · GPS L2C/L5 · Galileo E5a/E5b · BeiDou B2a/B2b<br>live operation · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
+GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF · GPS L2C/L5 · Galileo E5a/E5b · BeiDou B2a/B2b<br>live operation · two HackRFs · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
 <p align="center" class="small">Version {__version__} · {today}</p>
 <p>&nbsp;</p>
 """)
@@ -167,6 +167,10 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
               c("record --band e5b") + ", " + c("--system e5b+b2b")],
         ["15", "GPS L2C (1227.60 MHz), also live",
               c("record --band l2") + ", " + c("--system l2c")],
+        ["16", "Two HackRFs at the same time, each on its own band (e.g. L2C and L1/E1), "
+               "one position from both; free-running clocks tied by the signals or a "
+               "common clock; guard compares a satellite on two bands",
+              c("pos A --second B") + ", " + c("live --second-system") + ", tab 6"],
     ], [10, 60, 30]))
 
     # ---------------------------------------------------------------- 2
@@ -287,7 +291,10 @@ gnsslab live --system both                      # live with the HackRF"""))
       "<i>Aircraft</i> (stage 11, check box <i>Aircraft (online)</i>) and <i>Satellite "
       "status</i> (stage 12: health in the signal and, with <i>Operator status (online)</i>, "
       "at the operators). Double click "
-      "enlarges a plot; the positions of the splitters are kept.</p>")
+      "enlarges a plot; the positions of the splitters are kept. The third row of "
+      "options adds a <i>Second HackRF</i> (stage 16, chapter 7): its band, its serial "
+      "number (for a replay its recording), <i>Common clock (sync)</i> and "
+      "<i>Ionosphere-free</i>; its satellites appear with “(B)”.</p>")
     a(figure(shots, "tab6_live.png", "Tab 6: live operation (replay of a synthetic recording)"))
     a(PAGE + "<h3>Tabs 2–5 during a live run</h3>")
     a("<p>With the first live run tabs 2–5 get a switch <i>Recording | Live</i>. The live "
@@ -381,7 +388,24 @@ gnsslab guard spoof.bin --fs 2M"""))
                         "speed, guard"],
         ["Bridging", "after 20 s of full epochs the Kalman filter continues for up to "
                      "60 s with three satellites"],
+        ["Guard summary", "at the end of a run every guard check: level, how often it was "
+                          "evaluated, the highest finding; also in " + c("--json")],
     ], [22, 78]))
+    a("<h3>Two HackRFs (stage 16)</h3>")
+    a("<p>Two HackRFs receive two bands at the same time – for example GPS L2C on a "
+      "multi-band antenna and GPS L1 with Galileo E1 on another – and give one position "
+      "from both. Each HackRF has its own crystal; GNSS-Lab ties the second stream to "
+      "the first by the signals themselves (start offset and crystal difference, "
+      "re-estimated over 60 s), so no cable is needed. What the tie leaves is estimated "
+      "in every epoch. With " + c("--sync") + " the two HackRFs share one clock "
+      "(CLKOUT → CLKIN) and only the start offset is estimated. " + c("--iono-free")
+      + " turns a GPS satellite received on L1 and on L2C/L5 into one ionosphere-free "
+      "measurement (about 3× the noise – worth it only with a clear sky). The clock "
+      "drift is stored per HackRF (serial number).</p>")
+    a(pre("""gnsslab live --system l2c --serial 2e517453 \\
+    --second-system both --second-serial 2f566163     # live, two HackRFs
+gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
+    --second b_l1.bin --second-system both            # two recordings"""))
     a(box("A first position needs about 30 s of navigation data per satellite. With a "
           "poor view of the sky (few satellites, C/N0 below 30 dB-Hz) it can take several "
           "minutes, and the position is less accurate (PDOP above 5)."))
@@ -417,6 +441,9 @@ gnsslab guard spoof.bin --fs 2M"""))
          "from its anchor (30 / 60 m) or drifts (0.5 / 1.5 m/s)"],
         ["Second band", "stage 13, " + c("guard --second-band") + ": the position differs "
          "from the one of a second band of the same antenna (20 / 50 m)"],
+        ["Same satellite, two bands", "stage 16, two HackRFs: a GPS satellite on L1 and on "
+         "L2C/L5 disagrees in range (40 / 100 m) or range rate (8 / 20 m/s) – a spoofer of "
+         "one band has to match the other"],
     ], [26, 74]))
     a("<p><b>Aircraft as GNSS observers (stage 11).</b> With the check box <i>Aircraft "
       "(online)</i> in tab 6 or " + c("gnsslab live --adsb") + " GNSS-Lab asks the "
@@ -627,6 +654,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage13_motion_bands.md"), "fixed antenna and second band: two guard checks from a real attack"],
         [c("stage14_e5b.md"), "E5b band: Galileo E5b (I/NAV), BeiDou B2b (B-CNAV3)"],
         [c("stage15_l2c.md"), "GPS L2C (CM/CL codes, CNAV)"],
+        [c("stage16_two_hackrfs.md"), "two HackRFs, one position: tie, ionosphere-free, two-band guard check"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],
