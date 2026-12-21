@@ -331,5 +331,10 @@ satellites of the position were marked, E14 (out of service) not.
 
 - **The gain of HAS.** It needs a free sky, more satellites and a surveyed
   reference point; indoors at the window the code noise hides it.
-- **The L1 spectrum line at −800 to −845 kHz** seen with the second HackRF on E6.
+- **The L1 spectrum line at −800 to −845 kHz** (10–13 dB, guard "suspicious" in
+  the live run). Not caused by the second HackRF: two L1 recordings of 30 s
+  with HackRF …2f566163 right after the run (21 December, 22:21), one alone
+  and one while …2e517453 received E6, have the same spectrum within 0.3 dB;
+  the line was not there in either (highest bin −783 kHz, 7.5 dB, as
+  elsewhere in the band). It comes and goes; its source is open.
 - **E6 position** from the page starts and the ephemeris cache.
