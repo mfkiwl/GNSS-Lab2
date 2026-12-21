@@ -664,7 +664,10 @@ def _acq_for_tracking(args) -> dict:
         known = dict(shared, offset_hz=shared["offset_hz"] * F_CARRIER / F_L1)
     if not known and not getattr(args, "no_stored_drift", False):
         from . import drift
-        known = drift.start_offset()
+        known, note = drift.for_recording(args.file, getattr(args, "format", "int8"))
+        if note and not getattr(args, "_drift_noted", False):
+            print("  " + note)
+            args._drift_noted = True
         if known and par.system in ("glonass",) + OWN_BANDS:   # stored at L1: scale
             from .glonass import F_CENTER
             f_band = F_CENTER if par.system == "glonass" else par.carrier
@@ -1861,6 +1864,15 @@ def _osnma_report(channels, args) -> None:
               f"is checked for consistency only, not for its signature")
 
 
+def _drift_for_file(args) -> dict:
+    """Stored drift for a replayed recording (only the own HackRF's, drift.for_recording)."""
+    from . import drift
+    known, note = drift.for_recording(args.file, args.format)
+    if note:
+        print(note)
+    return known
+
+
 def _drift_start(serial: Optional[str] = None) -> dict:
     from . import drift
     return drift.start_offset(serial=serial)
@@ -1905,6 +1917,10 @@ def _store_drift(ppm, path: str, args, summary: Optional[dict] = None,
         return
     if serial == "":                    # stage 16, replay without serial numbers
         return
+    if serial is None and path != "live":
+        serial = drift.recording_serial(path)        # the HackRF named in NAME.rec.json
+        if serial is None and getattr(args, "format", "int8") not in ("int8", "cs8"):
+            return                      # a recording of another receiver
     if drift.store(ppm, "live" if path == "live" else os.path.basename(path), serial=serial):
         print(f"  {what}clock drift {ppm:+.3f} ppm stored as start value for later searches"
               + (f" of HackRF …{serial[-8:]}" if serial else "")
@@ -2072,7 +2088,8 @@ def cmd_live(args):
                          estimator=_estimator_params(args, _centre_offset(args)),
                          systems=systems, d2=not args.no_d2,
                          offset_prior=None if args.no_stored_drift else
-                         (_drift_start(args.serial) or None),
+                         ((_drift_start(args.serial) if not args.file else
+                           _drift_for_file(args)) or None),
                          osnma=not args.no_osnma, osnma_dir=args.osnma_dir,
                          osnma_log=args.osnma_log,
                          predict=not args.no_predict,
@@ -2369,6 +2386,13 @@ def _write_rec_meta(args, par, start, n: int, overruns=None, buffer=None) -> Non
             "fs": args.fs, "fc": args.fc, "bandwidth": par.bandwidth, "lna": par.lna,
             "vga": par.vga, "amp": par.amp, "antenna_power": par.antenna_power,
             "format": "int8", "overruns": overruns or []}
+    serial = par.serial
+    if not serial:                      # the only connected HackRF made it
+        from . import hackrf
+        found = hackrf.serials()
+        serial = found[0] if len(found) == 1 else None
+    if serial:
+        meta["serial"] = serial         # its stored clock drift is used for this recording
     if buffer:
         meta["ram_buffer"] = buffer
     try:

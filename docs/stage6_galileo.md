@@ -433,7 +433,11 @@ GPS + Galileo) applies to all step tabs; it is kept in the settings.
   says so. Galileo still prefers the offset of the GPS search of the same
   recording, which then is usually the confirmed start value.
   `--no-stored-drift` neither uses nor stores it; `gnsslab acq` (stage 1)
-  always shows the search's own estimate.
+  always shows the search's own estimate. Only the own recordings get it
+  (21 December 2026): a recording of another receiver (a `NAME.json` with a
+  `source`, or a format other than int8) is searched without it, and a
+  recording whose `NAME.rec.json` names a HackRF (written by `gnsslab record`
+  since then) gets the drift of that HackRF.
 - **Tracking.** GPS and Galileo channels run together. In the overview
   Galileo shows its E1-B symbols (one per 4 ms) instead of 20 ms bit
   averages; the channel view shows the pilot prompt per code period.

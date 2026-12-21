@@ -392,7 +392,12 @@ the spoofer moves the L1/E1 position of the same front-end by 70 m – see
 
 Side finding: `pos` took the stored clock drift of the own HackRF as the
 start value of the frequency offset; for recordings of other receivers
-`--no-stored-drift` is needed.
+`--no-stored-drift` was needed. Since 21 December 2026 the stored drift is only
+used for the own recordings: a converted recording (its `NAME.json` names the
+`source`, as the converters in `tools/` write it) or another format than int8
+gets none, and a recording whose `NAME.rec.json` names a HackRF gets that
+HackRF's drift. Checked with 3 s of TGS_L5_E5a.dat: "stored clock drift not
+used: a recording of another receiver (FGI-SpoofRepo …)", all satellites found.
 
 ## Own signals (17 December 2026)
 

@@ -450,13 +450,17 @@ def store_drift(ppm, path: Optional[str], summary: Optional[dict] = None) -> Non
     if summary is not None and not po.drift_usable(summary):
         return
     if path == "live" or not drift.is_synthetic(path):
-        drift.store(ppm, "live" if path == "live" else os.path.basename(path or ""))
+        drift.store(ppm, "live" if path == "live" else os.path.basename(path or ""),
+                    serial=None if path == "live" else drift.recording_serial(path))
 
 
-def stored_offset() -> dict:
-    """Start value of the frequency offset from the stored clock drift."""
+def stored_offset(path: Optional[str] = None, fmt: str = "int8") -> dict:
+    """Start value of the frequency offset from the stored clock drift; for a
+    recording only if it is the own HackRF's (drift.for_recording)."""
     from . import drift
-    return drift.start_offset()
+    if path is None:
+        return drift.start_offset()
+    return drift.for_recording(path, fmt)[0]
 
 
 def _known_offset(results, prior: Optional[dict] = None, system: str = "gps") -> dict:
@@ -1148,7 +1152,7 @@ class AcqTab(QtWidgets.QWidget):
         systems = self.systems()
         pars = [self.params(e, s) for s in systems]
         skip = self.skip.value()
-        prior = stored_offset()
+        prior = stored_offset(e["file"], e["format"])
 
         def job(message):
             n = samples_per_ms(e["fs"])
@@ -1404,7 +1408,7 @@ class TrackTab(QtWidgets.QWidget):
         acq_pars = {sys_: acq_tab.params(e, sys_) for sys_ in systems}
         refine_ms = {sys_: acq_tab.refine_ms(sys_) for sys_ in systems}
         skip = acq_tab.skip.value()
-        prior = stored_offset()
+        prior = stored_offset(e["file"], e["format"])
         path = e["file"]
         if acq is not None and (acq.get("_file") != path
                                 or tuple(acq.get("_systems", ())) != tuple(systems)):
@@ -3074,7 +3078,8 @@ class LiveTab(QtWidgets.QWidget):
                              adsb=self.adsb_on.isChecked(),
                              satstatus_online=self.status_on.isChecked(),
                              systems=systems,
-                             offset_prior=stored_offset() or None,
+                             offset_prior=(stored_offset() if kind == 0 else
+                                           stored_offset(e["file"], e["format"])) or None,
                              estimator=m.pos_tab.estimator_params(
                                  _band_offset(chosen[0] if glonass or l5band
                                               else "gps", e["fc"])

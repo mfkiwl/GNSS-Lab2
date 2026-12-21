@@ -87,3 +87,30 @@ def test_drift_not_stored_from_weak_geometry(tmp_path, capsys):
     good = dict(weak, dop={"pdop": 2.5})
     _store_drift(0.349, str(rec), args, good)
     assert drift.load()["drift_ppm"] == 0.349
+
+
+def test_drift_only_for_own_recordings(tmp_path):
+    """The stored drift belongs to the own HackRF: a recording naming it in
+    NAME.rec.json gets that device's drift, an int8 recording the general one, a
+    recording of another receiver (other format) none."""
+    drift.store(0.30, "live")
+    drift.store(0.10, "live", serial="0000000000000000436c63dc2f566163")
+    own = tmp_path / "b.bin"
+    own.write_bytes(b"\0" * 16)
+    (tmp_path / "b.bin.rec.json").write_text(json.dumps(
+        {"fs": 4e6, "serial": "0000000000000000436c63dc2f566163"}))
+    k, note = drift.for_recording(str(own))
+    assert k["offset_hz"] == pytest.approx(-0.10e-6 * F_L1) and not note
+    assert drift.recording_serial(str(own)).endswith("2f566163")
+    plain = tmp_path / "a.bin"
+    plain.write_bytes(b"\0" * 16)
+    k, note = drift.for_recording(str(plain), "int8")
+    assert k["offset_hz"] == pytest.approx(-0.30e-6 * F_L1) and not note
+    k, note = drift.for_recording(str(tmp_path / "fgi.dat"), "int16")
+    assert k == {} and "not from the own HackRF" in note
+    conv = tmp_path / "fgi_l5.bin"                      # converted to int8 by tools/
+    conv.write_bytes(b"\0" * 16)
+    (tmp_path / "fgi_l5.bin.json").write_text(json.dumps(
+        {"fs": 13e6, "format": "int8", "source": "FGI-SpoofRepo (Finnish Geospatial ...)"}))
+    k, note = drift.for_recording(str(conv), "int8")
+    assert k == {} and "another receiver (FGI-SpoofRepo" in note
