@@ -169,8 +169,13 @@ UTC, and the clock message of TOH 327 s (minute 5, second 27 of the hour)
 arrived 9 s after the start. So the codes, the sign of the pilot, the C/NAV
 coding and the Reed-Solomon decoding are confirmed with real satellites.
 
-Why E14 shows no pilot is open (its E6-B is tracked and decoded; E6-C may be
-encrypted or switched off on that satellite).
+**E14 sends no E6-C pilot.** Correlated separately with E6-B and E6-C (200 ms
+at 0, 60 and 150 s of the second recording, power above the noise of a
+shifted code): E15, E27 and E30 have both components equally strong (within
+0.3 dB, as the ICD's equal split says), E14 only E6-B (+1.5 to +2.9 dB) and
+nothing on E6-C (below −11 dB, i.e. noise). The tracker therefore follows E14
+on E6-B alone, as it does. E14 (in the eccentric orbit of the 2014 launch) is
+flagged out of service in its I/NAV and sent dummy pages only on E6.
 
 ## Applying the corrections (`has.HasCorrections`, `gnsslab pos --has`)
 
