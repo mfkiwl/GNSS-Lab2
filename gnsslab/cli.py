@@ -1584,6 +1584,15 @@ def cmd_pos(args):
             sys.exit(f"--has: {e}")
         notes.append(f"HAS: corrections of {len(corr.has.orbit)} orbits and "
                      f"{len(corr.has.clock)} clocks from {args.has}")
+    if getattr(args, "pppb2b", None):
+        if corr.has is not None:
+            sys.exit("--has and --pppb2b: one source of precise corrections at a time")
+        from .pppb2b import PppCorrections
+        try:
+            corr.ppp = PppCorrections.from_json(args.pppb2b)
+        except (OSError, ValueError) as e:
+            sys.exit(f"--pppb2b: {e}")
+        notes.append(f"PPP-B2b: {corr.ppp.summary()} from {args.pppb2b}")
     if getattr(args, "sbas", False):
         corr, extra, more = _sbas_corrections(args, corr, tracks, chans)
         chans, notes = chans + extra, notes + more
@@ -1614,6 +1623,10 @@ def cmd_pos(args):
     if corr.has is not None:
         why = ", ".join(f"{n}× {k}" for k, n in sorted(corr.has.rejected.items()))
         print(f"  HAS applied to {corr.has.used} satellite measurements"
+              + (f"; not applied: {why}" if why else ""))
+    if corr.ppp is not None:
+        why = ", ".join(f"{n}× {k}" for k, n in sorted(corr.ppp.rejected.items()))
+        print(f"  PPP-B2b applied to {corr.ppp.used} satellite measurements"
               + (f"; not applied: {why}" if why else ""))
     if not sols:
         sys.exit("No solution found.")
@@ -2870,6 +2883,94 @@ def cmd_has(args):
         print(f"Result saved: {args.json}")
 
 
+def cmd_pppb2b(args):
+    """Stage 18: BeiDou PPP-B2b – search of the BeiDou-3 GEOs in an E5b recording,
+    tracking, frames and the corrections they carry."""
+    import numpy as np
+    from . import acquisition as acq, b2b, has, iq as iqm, pppb2b as pp, tracking as tk
+    _check_file(args.file)
+    meta = _rec_meta(args.file)
+    if args.fs == 4e6:
+        args.fs = float(meta.get("fs") or b2b.FS_BAND)
+    fc = float(meta.get("fc") or (args.fc if args.fc != F_L1 else b2b.F_B2B))
+    total = iqm.sample_count(args.file, args.format)
+    start = int(args.skip * args.fs)
+    end = total if args.duration is None else min(total, start + int(args.duration * args.fs))
+    print(f"BeiDou PPP-B2b in {args.file}: {args.fs / 1e6:g} MS/s, centre {fc / 1e6:.3f} MHz, "
+          f"{(end - start) / args.fs:.0f} s")
+    if abs(fc - b2b.F_B2B) > 2e6:
+        sys.exit(f"the recording is not on the E5b band ({b2b.F_B2B / 1e6:.2f} MHz, "
+                 f"'gnsslab record --band e5b')")
+    x = iqm.read_iq(args.file, args.format, start, int(args.ms / 1000 * args.fs), remove_dc=True)
+    par = b2b.acq_params(fs=args.fs, ms=args.ms, prns=b2b.GEO_PRNS,
+                         doppler_center=b2b.F_B2B - fc)
+    res = acq.acquire(x, par, start_sample=start)
+    found = res.found()
+    print("  GEOs found: " + (", ".join(f"C{k.prn:02d} ({k.cn0_dbhz:.0f} dB-Hz)" for k in found)
+                              or "none (in view in East Asia and around it only)")
+          + f" ({res.compute_time:.1f} s)")
+    if not found:
+        return
+    tpar = tk.TrackParams(fs=args.fs, fmt=args.format, duration=(end - start) / args.fs)
+    tracks = tk.track_all(args.file, tk.starts_from_acq(res.as_dict()), tpar,
+                          processes=args.processes)
+    out = {"stage": "pppb2b", "source": args.file, "channels": [], "messages": [],
+           "t0_gps_tow": None}
+    if meta.get("start_utc"):
+        out["gps_week"], out["t0_gps_tow"] = has.gps_tow_from_utc(meta["start_utc"])
+    store = pp.PppCorrections()
+    t0 = out["t0_gps_tow"] or 0.0
+    for tr in tracks:
+        ch = pp.decode_track(tr)
+        cn0 = tr.data["cn0"][np.isfinite(tr.data["cn0"])]
+        counts = ", ".join(f"{n}× type {t}" for t, n in sorted(ch.counts().items()))
+        off = sum(f.unavailable for f in ch.frames)
+        print(f"  {tr.name}: {tr.status}, {np.median(cn0) if cn0.size else float('nan'):.1f} dB-Hz"
+              f"; frames {len(ch.frames)} (failed {ch.failed})"
+              + (f": {counts}" if counts else "")
+              + (f"; {off} with 'PPP service unavailable'" if off else "")
+              + (f" – {ch.note}" if ch.note else ""))
+        out["channels"].append({"prn": tr.prn, "status": tr.status, "frames": len(ch.frames),
+                                "failed": ch.failed, "counts": ch.counts(), "unavailable": off})
+        for f in ch.frames:
+            t_s = f.sample / args.fs
+            out["messages"].append({"t_s": round(t_s, 3), "prn": tr.prn, "type": f.fields["mt"],
+                                    "unavailable": f.unavailable,
+                                    "bits": pp.message_bits_text(f.fields)})
+    out["messages"].sort(key=lambda m: m["t_s"])
+    for m in out["messages"]:                 # in the order of reception, as pos does
+        bits = np.array([int(c) for c in m["bits"]], dtype=np.int8)
+        store.add(pp.parse_message(bits), t0 + m["t_s"], m["unavailable"])
+    for iodp, (sats, ssr) in sorted(store.masks.items()):
+        by: dict = {}
+        for s in sats:
+            if s is not None:
+                by[s[0]] = by.get(s[0], 0) + 1
+        print(f"  mask IODP {iodp} (IOD SSR {ssr}): "
+              + ", ".join(f"{n} {dict(bds='BDS', gps='GPS', galileo='Galileo').get(g, g)}"
+                          for g, n in sorted(by.items())))
+    if store.orbit:
+        r = np.array([v[2:5] for v in store.orbit.values() if None not in v[2:5]])
+        if r.size:
+            print(f"  orbit: {len(store.orbit)} satellites, RMS radial "
+                  f"{np.sqrt(np.mean(r[:, 0] ** 2)):.2f} m, along "
+                  f"{np.sqrt(np.mean(r[:, 1] ** 2)):.2f} m, cross "
+                  f"{np.sqrt(np.mean(r[:, 2] ** 2)):.2f} m")
+    if store.clock:
+        v = np.array([q[0] for q in store.clock.values() if q[0] is not None])
+        print(f"  clock: {len(store.clock)} satellites"
+              + (f", RMS {np.sqrt(np.mean(v ** 2)):.2f} m" if v.size else ""))
+    if store.dcb:
+        print(f"  code biases: {sum(len(v[0]) for v in store.dcb.values())} values of "
+              f"{len(store.dcb)} satellites")
+    if store.skipped:
+        print("  not usable: " + ", ".join(f"{n}× {k}" for k, n in sorted(store.skipped.items())))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=1)
+        print(f"Result saved: {args.json}")
+
+
 def cmd_gaps(args):
     """Dropped samples (hackrf_transfer overruns) in a recording: find, optionally fill."""
     from . import gaps as gp
@@ -3376,6 +3477,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="stage 17: apply the Galileo HAS corrections (orbit, clock, code biases) "
                         "of 'gnsslab has E6FILE --json JSON' – an E6 recording made at the same "
                         "time (GPS L1 C/A, Galileo E1 and E5b)")
+    p.add_argument("--pppb2b", metavar="JSON",
+                   help="stage 18: apply the BeiDou PPP-B2b corrections (orbit, clock, code "
+                        "biases) of 'gnsslab pppb2b E5BFILE --json JSON' – GPS L1 C/A, BeiDou "
+                        "B1C, Galileo E1 and E5b (the GEOs are in view in East Asia only)")
     p.add_argument("--sbas", action="store_true",
                    help="stage 6D: apply EGNOS/SBAS corrections from the same recording")
     p.add_argument("--sbas-test", action="store_true",
@@ -3397,6 +3502,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--processes", type=int, default=0, help="CPU cores (default: all)")
     p.add_argument("--json", metavar="FILE", help="save pages and messages as JSON")
     p.set_defaults(func=cmd_has)
+
+    p = sub.add_parser("pppb2b", help="stage 18: BeiDou PPP-B2b – corrections from the GEOs "
+                                      "(E5b band)")
+    _common_input(p)
+    p.add_argument("--skip", type=float, default=0.0, help="start after S seconds")
+    p.add_argument("--duration", type=float, default=None, help="use only S seconds")
+    p.add_argument("--ms", type=int, default=20, help="search length [ms] (default 20)")
+    p.add_argument("--processes", type=int, default=0, help="CPU cores (default: all)")
+    p.add_argument("--json", metavar="FILE", help="save the messages as JSON")
+    p.set_defaults(func=cmd_pppb2b)
 
     p = sub.add_parser("gaps", help="find dropped samples (hackrf_transfer overruns), fill them")
     _common_input(p)

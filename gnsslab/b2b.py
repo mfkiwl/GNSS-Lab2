@@ -8,7 +8,8 @@ ICD defines the I component of the MEO and IGSO satellites: **B2b_I**,
 BPSK(10) with a 10230-chip code (1 ms) and the B-CNAV3 message (bcnav3) at
 1000 symbols/s. One symbol lasts exactly one code period: there is no
 secondary code, and no coherent integration beyond 1 ms. (The GEO satellites
-send the PPP-B2b corrections here, a separate document; not supported.)
+send the PPP-B2b corrections here, a separate document: stage 18, `pppb2b`;
+their codes are GEO_DATA below.)
 
 Codes (section 5): Gold codes from two 13-stage registers, register 1 reset
 after 8190 chips (as B2a): g1 = 1 + x + x⁹ + x¹⁰ + x¹³, g2 = 1 + x³ + x⁴ + x⁶ +
@@ -94,6 +95,23 @@ DATA = {
     58: ("1111011111000", "70100474", "31701764"),
 }
 
+# PPP-B2b_I of the BeiDou-3 GEO satellites (BDS-SIS-ICD-PPP-B2b-1.0, table 5-1): the
+# same generator, own register 2 start values. PRN 1–5 are the BeiDou-2 GEO slots,
+# 59–63 the BeiDou-3 GEOs (stage 18).
+GEO_DATA = {
+    1: ("1000000100101", "26773275", "01362377"),
+    2: ("1000000110100", "64773151", "54270774"),
+    3: ("1000010101101", "22571523", "41305112"),
+    4: ("1000101001111", "03270234", "26377564"),
+    5: ("1000101010101", "25271603", "71754171"),
+    59: ("1111011111111", "00100015", "65447760"),
+    60: ("1111110110101", "24402044", "14703362"),
+    61: ("1111110111101", "20402615", "26526364"),
+    62: ("0101110000101", "27426631", "23410705"),
+    63: ("0101100111011", "10625632", "34572376"),
+}
+GEO_PRNS = (59, 60, 61, 62)
+
 
 @lru_cache(maxsize=1)
 def _register_1() -> np.ndarray:
@@ -103,10 +121,11 @@ def _register_1() -> np.ndarray:
 
 @lru_cache(maxsize=64)
 def code_bits(prn: int) -> np.ndarray:
-    """Chips (0/1) of the B2b_I code, PRN 6–58."""
-    if prn not in DATA:
-        raise ValueError(f"B2b PRN {prn} outside 6–58")
-    bits = _register_1() ^ _register(TAPS[1], [int(c) for c in DATA[prn][0]], CODE_LEN)
+    """Chips (0/1) of the B2b_I code: PRN 6–58 (B2b_I), 1–5 and 59–63 (PPP-B2b_I)."""
+    row = DATA.get(prn) or GEO_DATA.get(prn)
+    if row is None:
+        raise ValueError(f"B2b PRN {prn} outside 1–63")
+    bits = _register_1() ^ _register(TAPS[1], [int(c) for c in row[0]], CODE_LEN)
     bits.setflags(write=False)
     return bits
 

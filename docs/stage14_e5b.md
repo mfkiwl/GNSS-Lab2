@@ -70,9 +70,10 @@ With 20 bits, a range up to 604799 s and one frame per second the field can
 only count single seconds, so GNSS-Lab reads it that way. The real recording
 below confirms it.
 
-**Not included: PPP-B2b.** The GEO satellites send precise orbit and clock
-corrections on this carrier, specified in a document of its own. They are
-aimed at receivers with carrier-phase positioning in and around China.
+**PPP-B2b: stage 18.** The GEO satellites send precise orbit and clock
+corrections on this carrier, specified in a document of their own; stage 18
+([docs](stage18_pppb2b.md)) decodes and applies them – checked with synthetic
+signals only, since from Central Europe just one GEO rises above the horizon.
 
 ## Position
 

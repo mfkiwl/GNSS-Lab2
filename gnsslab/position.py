@@ -658,6 +658,7 @@ class Corrections:
     sbas_messages: Optional[list] = None      # stage 6D: decoded SBAS messages (with sample)
     bds_d2: Optional[object] = None           # d2nav.D2Corrections (BeiDou GEO, beta) or None
     has: Optional[object] = None              # stage 17: has.HasCorrections (Galileo HAS) or None
+    ppp: Optional[object] = None              # stage 18: pppb2b.PppCorrections (BeiDou PPP-B2b)
 
 
 @dataclass
@@ -704,8 +705,27 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
             # the Kepler term; relativity from x·v; the code bias replaces T_GD/BGD
             dtsv = nav.clock_correction(eph, tsv, with_tgd=False) - nav.F_REL * eph["e"] \
                 * eph["sqrt_a"] * math.sin(nav.eccentric_anomaly(eph, tsv))
+    pb = None
+    if corr.ppp is not None and hs is None and corr.clock and \
+            eph.get("system", "gps") in ("gps", "beidou", "galileo", "e5b"):
+        system = eph.get("system", "gps")
+        num = sat_number - sat_id(system, 0) if sat_number is not None else \
+            eph.get("prn", eph.get("svid"))
+        pb = corr.ppp.for_sat(system, num, eph, tsv)
+        if pb is not None and pb["dcb_m"] is not None:
+            # PPP-B2b (ICD 7.3): the code bias of the signal replaces the group delay
+            dtsv = nav.clock_correction(eph, tsv, with_tgd=False)
     t_tx = tsv - dtsv
     sat = satellite_position(eph, t_tx)
+    if pb is not None:
+        # ICD 7.4/7.5: X = X_broadcast − δX, t = t_broadcast − C0/c, l̃ = l − DCB
+        from .pppb2b import rac_to_ecef
+        vel = satellite_position(eph, t_tx + 0.5) - satellite_position(eph, t_tx - 0.5)
+        sat = sat - rac_to_ecef(sat, vel, pb["rac"])
+        dtsv -= pb["c0_m"] / C
+        if pb["dcb_m"] is not None:
+            fast -= pb["dcb_m"]                 # corrected pseudorange = measured − DCB
+        fast += corr.ppp.datum.get(system, 0.0)  # without the common part of the system
     if hs is not None:
         from .has import ntw_to_ecef
         vel = satellite_position(eph, t_tx + 0.5) - satellite_position(eph, t_tx - 0.5)
@@ -770,7 +790,7 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
 def has_datum(corr: Corrections, meas, ephs: Dict[int, dict]) -> None:
     """Stage 17: the common part of the HAS corrections per system of this epoch
     (has.HasCorrections.set_datum). meas: [(sat number, satellite time)]."""
-    if corr.has is None:
+    if corr.has is None and corr.ppp is None:
         return
     sats = []
     for prn, tsv in meas:
@@ -778,7 +798,9 @@ def has_datum(corr: Corrections, meas, ephs: Dict[int, dict]) -> None:
         if eph is not None:
             system = eph.get("system", "gps")
             sats.append((system, prn - sat_id(system, 0), eph, tsv))
-    corr.has.set_datum(sats)
+    for store in (corr.has, corr.ppp):
+        if store is not None:
+            store.set_datum(sats)
 
 
 def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
