@@ -3183,7 +3183,12 @@ class LiveTab(QtWidgets.QWidget):
                    "no guard finding: " + times)
             parts.append(f"<span style='color:{_color('grey')}' title='{tip}'>{len(gl)} data "
                          f"gap{'s' if len(gl) > 1 else ''} bridged ({times})</span>")
-        if getattr(self, "_two", False):
+        if getattr(self, "_two", False) and z.get("has") is not None:
+            h = z["has"]                       # stage 17: E6 for HAS, no tie needed
+            parts.append(f"second HackRF: E6, {h['messages']} HAS messages"
+                         + (f", {len(h['corrected'])} satellites corrected"
+                            if h["corrected"] else ""))
+        elif getattr(self, "_two", False):
             tie = z.get("tie")
             parts.append("second HackRF: " + ("waiting for the tie (5 epochs with "
                                               "satellites of both)" if not tie else

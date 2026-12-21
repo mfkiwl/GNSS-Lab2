@@ -175,7 +175,9 @@ shifted code): E15, E27 and E30 have both components equally strong (within
 0.3 dB, as the ICD's equal split says), E14 only E6-B (+1.5 to +2.9 dB) and
 nothing on E6-C (below −11 dB, i.e. noise). The tracker therefore follows E14
 on E6-B alone, as it does. E14 (in the eccentric orbit of the 2014 launch) is
-flagged out of service in its I/NAV and sent dummy pages only on E6.
+flagged out of service in its I/NAV and sent dummy pages only on E6 in the
+recordings of 19:05 and 19:44 UTC; in the GUI live test at 21:50 UTC it sent
+HAS pages as well (messages "from E13 E14 E27 E30").
 
 ## Applying the corrections (`has.HasCorrections`, `gnsslab pos --has`)
 
@@ -331,6 +333,17 @@ with the explanation); the text below the table has a line "HAS (E6): …
 messages, … clocks, … orbits · corrected: …". Checked by replaying the two
 recordings of 21 December in the GUI: after the first position all seven
 satellites of the position were marked, E14 (out of service) not.
+
+**Live in the GUI** (21 December 2026, 21:50 UTC, 150 s, both HackRFs, tab
+*Live* in front): B found six E6 satellites after 1.9 s, the first HAS
+messages came after 8 s, the first position after 15 s used HAS at once;
+at the end 18 messages, seven satellites of the position marked "HAS"
+("authenticated + HAS" for Galileo), E14 "out of service"; load 31 %,
+nothing dropped; stopped in 0.1 s. The status line now says "second
+HackRF: E6, … HAS messages, … satellites corrected" instead of waiting for
+a tie, which E6 does not need. (The table and the text are drawn only while
+tab *Live* is in front – to save computing time; a first test with another
+tab in front therefore showed an empty table.)
 
 ## Not yet
 
