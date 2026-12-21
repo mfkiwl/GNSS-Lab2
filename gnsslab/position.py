@@ -651,6 +651,7 @@ class Corrections:
     sbas: Optional[object] = None             # stage 6D: sbas.Corrections (state) or None
     sbas_messages: Optional[list] = None      # stage 6D: decoded SBAS messages (with sample)
     bds_d2: Optional[object] = None           # d2nav.D2Corrections (BeiDou GEO, beta) or None
+    has: Optional[object] = None              # stage 17: has.HasCorrections (Galileo HAS) or None
 
 
 @dataclass
@@ -668,9 +669,11 @@ class SatModel:
 
 
 def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: dict,
-              lla: Optional[Tuple[float, float, float]] = None) -> SatModel:
+              lla: Optional[Tuple[float, float, float]] = None,
+              sat_number: Optional[int] = None) -> SatModel:
     """Measurement model of one satellite for a receiver at x.
 
+    sat_number: GNSS-Lab's satellite number (sat_id), for corrections per satellite (HAS).
     lla = (lat, lon, height) of x enables elevation-dependent corrections;
     without it (start of the iteration far from the Earth's surface) the
     travel time is assumed to be 75 ms and the atmosphere is left out.
@@ -683,8 +686,26 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
         if sb is not None:
             dtsv += sb["dclock"]
             fast = sb["prc"]
+    hs = None
+    if corr.has is not None and corr.clock and eph.get("system", "gps") in ("gps", "galileo", "e5b"):
+        system = eph.get("system", "gps")
+        num = sat_number - sat_id(system, 0) if sat_number is not None else \
+            eph.get("prn", eph.get("svid"))
+        hs = corr.has.for_sat(system, num,
+                              eph.get("iode") if system == "gps" else eph.get("iodnav"), tsv)
+        if hs is not None:
+            # HAS (ICD 7.3/7.4): broadcast clock polynomial without T_GD/BGD and without
+            # the Kepler term; relativity from x·v; the code bias replaces T_GD/BGD
+            dtsv = nav.clock_correction(eph, tsv, with_tgd=False) - nav.F_REL * eph["e"] \
+                * eph["sqrt_a"] * math.sin(nav.eccentric_anomaly(eph, tsv))
     t_tx = tsv - dtsv
     sat = satellite_position(eph, t_tx)
+    if hs is not None:
+        from .has import ntw_to_ecef
+        vel = satellite_position(eph, t_tx + 0.5) - satellite_position(eph, t_tx - 0.5)
+        dtsv += -2.0 * float(sat @ vel) / C ** 2 + hs["dclock_m"] / C
+        sat = sat + ntw_to_ecef(sat, vel, hs["ntw"])
+        fast += hs["code_bias_m"]               # corrected pseudorange = measured + CB
     if sb is not None:
         sat = sat + np.asarray(sb["dpos"])
     if corr.bds_d2 is not None and eph.get("system") == "b1i":
@@ -775,7 +796,8 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
         if near:
             lat, lon, height = ecef_to_lla(x)
         for j, (prn, tsv) in enumerate(meas):
-            g = sat_model(ephs[prn], tsv, x, corr, iono, (lat, lon, height) if near else None)
+            g = sat_model(ephs[prn], tsv, x, corr, iono, (lat, lon, height) if near else None,
+                          sat_number=prn)
             if near:
                 az_el[prn] = (g.az, g.el)
             sy = system_of(prn)

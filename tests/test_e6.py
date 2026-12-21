@@ -222,3 +222,88 @@ def test_cli_has(tmp_path, capsys):
     assert j["stage"] == "has" and j["messages"] and j["messages"][0]["blocks"][:2] == ["mask", "orbit"]
     with pytest.raises(SystemExit):
         main(["has", path, "--fs", "12e6", "--fc", "1176.45e6"])
+
+
+# --- applying the corrections (ICD section 7) ---------------------------------
+def _gps_eph():
+    from gnsslab import navigation as nav
+    e = nav.example_ephemeris(7, 345600.0, 2448)
+    e.setdefault("iode", 33)
+    e["tgd"] = 5e-9
+    return e
+
+
+def _store(eph, cb, ntw=(0.0, 0.0, 0.0), dc=0.0, t=345600.0, iod=None):
+    h = has.HasCorrections()
+    key = ("gps", 7)
+    h.orbit[key] = (eph["iode"] if iod is None else iod, *ntw, t, 300.0, 1)
+    h.clock[key] = (dc, t, 60.0, 1)
+    h.code_bias[key] = {"L1 C/A": cb}
+    return h
+
+
+def test_ntw_rotation():
+    x = np.array([26.56e6, 0.0, 0.0])
+    v = np.array([0.0, 3.87e3, 0.0])
+    assert np.allclose(has.ntw_to_ecef(x, v, (1.0, 0.0, 0.0)), [1, 0, 0])     # radial: outwards
+    assert np.allclose(has.ntw_to_ecef(x, v, (0.0, 2.0, 0.0)), [0, 2, 0])     # along the velocity
+    assert np.allclose(has.ntw_to_ecef(x, v, (0.0, 0.0, 3.0)), [0, 0, 3])     # x × v
+
+
+def test_sat_model_with_has():
+    from gnsslab import position as po
+    from gnsslab.constants import C
+    eph = _gps_eph()
+    rx = po.lla_to_ecef(50.0, 7.0, 100.0)
+    tsv = 345610.0
+    plain = po.Corrections()
+    ref = po.sat_model(eph, tsv, rx, plain, {}, None)
+    # code bias = −c·T_GD, no orbit and clock correction: the same model (Kepler and x·v
+    # relativity agree for an orbit of the broadcast model)
+    h = _store(eph, -C * eph["tgd"])
+    m = po.sat_model(eph, tsv, rx, po.Corrections(has=h), {}, None, sat_number=7)
+    assert h.used == 1 and abs(m.model - ref.model) < 0.02
+    assert np.linalg.norm(m.sat - ref.sat) < 1e-3
+    # radial 1 m: the satellite 1 m further from the Earth's centre; δC 3 m: clock + 3 m
+    m2 = po.sat_model(eph, tsv, rx, po.Corrections(has=_store(eph, -C * eph["tgd"],
+                                                              ntw=(1.0, 0, 0), dc=3.0)), {}, None,
+                      sat_number=7)
+    assert np.linalg.norm(m2.sat) - np.linalg.norm(m.sat) == pytest.approx(1.0, abs=0.01)
+    assert (m2.dtsv - m.dtsv) * C == pytest.approx(3.0, abs=1e-6)
+
+
+def test_has_rules():
+    eph = _gps_eph()
+    h = _store(eph, 1.0)
+    assert h.for_sat("gps", 7, eph["iode"], 345600.0 + 30) is not None
+    assert h.for_sat("gps", 7, eph["iode"] + 1, 345630.0) is None           # other ephemeris
+    assert h.for_sat("gps", 7, eph["iode"], 345600.0 + 100) is None         # clock expired (60 s)
+    assert h.for_sat("l2c", 7, eph["iode"], 345630.0) is None               # CNAV: not corrected
+    h.clock[("gps", 7)] = (None, 345600.0, 60.0, 1)
+    assert h.for_sat("gps", 7, eph["iode"], 345630.0) is None                # "do not use"
+    h.clock[("gps", 7)] = (0.1, 345600.0, 60.0, 2)
+    assert h.for_sat("gps", 7, eph["iode"], 345630.0) is None                # other IOD set
+    h.clock[("gps", 7)] = (0.1, 345600.0, 60.0, 1)
+    h.code_bias[("gps", 7)] = {}
+    assert h.for_sat("gps", 7, eph["iode"], 345630.0) is None
+    assert set(h.rejected) == {"other ephemeris (IOD)", "expired", "do not use",
+                               "clock of another IOD set", "no code bias"}
+    # week start: a message of TOH 3590 received at 5 s into the week belongs to the last week
+    week, tow = has.gps_tow_from_utc("2026-12-21 19:05:00.559")
+    assert week == 2450 and tow == pytest.approx(86400 + 19 * 3600 + 300 + 18.559)
+
+
+def test_has_json_round_trip(tmp_path):
+    msg = has.example_mt1(prns=(4, 9))
+    data, k = has.encode_mt1(msg)
+    j = {"stage": "has", "t0_gps_tow": 345600.0 + 1300.0,
+         "messages": [{"t_s": 2.0, "hex": data.hex()}]}
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps(j))
+    h = has.HasCorrections.from_json(str(path))
+    o = h.orbit[("galileo", 4)]
+    assert o[0] == msg.orbit[("galileo", 4)][0] and o[4] == 345600.0 + 1200.0   # TOH in the hour
+    assert h.clock[("galileo", 9)][1] == 345600.0 + 1200.0
+    path.write_text(json.dumps(dict(j, t0_gps_tow=None)))
+    with pytest.raises(ValueError):
+        has.HasCorrections.from_json(str(path))

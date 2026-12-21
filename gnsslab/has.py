@@ -686,3 +686,119 @@ def example_mt1(prns: Sequence[int] = (3, 11, 24), toh: int = 1200, seed: int = 
           for p in prns}
     return Mt1(toh=toh, flags=(True, True, True, False, True, False), mask_id=3, iod_set=7,
                mask=mask, orbit=orbit, orbit_vi=10, clock=clock, clock_vi=4, code_bias=cb)
+
+
+# ---------------------------------------------------------------------------
+# Applying the corrections (ICD section 7)
+# ---------------------------------------------------------------------------
+GPS_UTC_S = 18                          # GPS (and GST) − UTC since 2017 [s]
+# signals of GNSS-Lab and the HAS code bias that belongs to them (table 20)
+BIAS_SIGNAL = {"gps": ("L1 C/A",), "galileo": ("E1-C", "E1-B", "E1-B+C"),
+               "e5b": ("E5b-Q", "E5b-I", "E5b-I+Q")}
+
+
+def _valid(vi: Optional[int]) -> float:
+    if vi is None or not 0 <= vi < len(VALIDITY_S) or VALIDITY_S[vi] is None:
+        return 0.0
+    return float(VALIDITY_S[vi])
+
+
+@dataclass
+class HasCorrections:
+    """The latest corrections of every satellite with their reference time
+    (GPS = GST seconds of week) and validity: orbits per (gnss, prn) with
+    IODref and IOD set, clocks per (gnss, prn) with IOD set, code biases.
+    A clock belongs to the orbit of the same IOD set (section 7.6)."""
+    orbit: Dict[tuple, tuple] = field(default_factory=dict)  # (iod, dr, dit, dct, t, valid, set)
+    clock: Dict[tuple, tuple] = field(default_factory=dict)  # (dC or None, t, valid, set)
+    code_bias: Dict[tuple, dict] = field(default_factory=dict)
+    masks: Dict[int, list] = field(default_factory=dict)
+    used: int = 0
+    rejected: Dict[str, int] = field(default_factory=dict)
+
+    def add(self, msg: Mt1, t_receive: float) -> None:
+        """Takes a type-1 message received at t_receive (GST seconds of week)."""
+        t = message_time(msg.toh, t_receive % 604800.0) + \
+            (t_receive - t_receive % 604800.0)
+        for key, (iod, dr, dit, dct) in (msg.orbit or {}).items():
+            self.orbit[key] = (iod, dr, dit, dct, t, _valid(msg.orbit_vi), msg.iod_set)
+        for key, dc in (msg.clock or {}).items():
+            self.clock[key] = (dc, t, _valid(msg.clock_vi), msg.iod_set)
+        for key, row in (msg.code_bias or {}).items():
+            self.code_bias[key] = dict(row)
+
+    def _reject(self, why: str) -> None:
+        self.rejected[why] = self.rejected.get(why, 0) + 1
+
+    def for_sat(self, system: str, prn: int, iod: Optional[int], t: float) -> Optional[dict]:
+        """Corrections of one satellite at GPS/GST time t (seconds of week), or None:
+        orbit and clock of the same IOD set, IODref equal to the ephemeris in use,
+        both still valid (a small allowance for the travel time), and a code bias
+        for the tracked signal."""
+        gnss = "galileo" if system in ("galileo", "e5b") else "gps" if system == "gps" else None
+        if gnss is None or iod is None:
+            return None
+        key = (gnss, prn)
+        o, c = self.orbit.get(key), self.clock.get(key)
+        if o is None or c is None:
+            self._reject("no orbit or clock")
+            return None
+        if o[0] != int(iod) % (1024 if gnss == "galileo" else 256):
+            self._reject("other ephemeris (IOD)")
+            return None
+        if o[6] != c[3]:
+            self._reject("clock of another IOD set")
+            return None
+        for t_ref, valid in ((o[4], o[5]), (c[1], c[2])):
+            age = (t - t_ref + 302400.0) % 604800.0 - 302400.0
+            if not -5.0 <= age <= valid + 5.0:
+                self._reject("expired")
+                return None
+        if c[0] is None:
+            self._reject("do not use")
+            return None
+        row = self.code_bias.get(key, {})
+        cb = next((row[s] for s in BIAS_SIGNAL[system] if s in row), None)
+        if cb is None:
+            self._reject("no code bias")
+            return None
+        self.used += 1
+        return {"ntw": (o[1], o[2], o[3]), "dclock_m": c[0], "code_bias_m": cb}
+
+    @classmethod
+    def from_json(cls, path: str) -> "HasCorrections":
+        """From the result of 'gnsslab has --json' (needs the start time of the
+        recording, NAME.rec.json): every message again, in order."""
+        import json
+        with open(path, encoding="utf-8") as fh:
+            j = json.load(fh)
+        if j.get("t0_gps_tow") is None:
+            raise ValueError(f"{path}: no start time of the E6 recording (NAME.rec.json)")
+        out = cls()
+        for m in j.get("messages", []):
+            if not m.get("hex"):
+                continue
+            try:
+                msg = parse_mt1(bytes.fromhex(m["hex"]), out.masks)
+            except ValueError:
+                continue
+            out.add(msg, j["t0_gps_tow"] + m["t_s"])
+        return out
+
+
+def ntw_to_ecef(x: np.ndarray, v: np.ndarray, ntw: Sequence[float]) -> np.ndarray:
+    """Orbit correction from radial, in-track, cross-track to ECEF (eq. 18–21)."""
+    et = v / np.linalg.norm(v)
+    w = np.cross(x, v)
+    ew = w / np.linalg.norm(w)
+    en = np.cross(et, ew)
+    return en * ntw[0] + et * ntw[1] + ew * ntw[2]
+
+
+def gps_tow_from_utc(text: str) -> Tuple[int, float]:
+    """GPS week and second of week from 'YYYY-MM-DD HH:MM:SS.sss' UTC."""
+    import datetime as dt
+    t = dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S.%f" if "." in text
+                             else "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+    s = (t - dt.datetime(1980, 1, 6, tzinfo=dt.timezone.utc)).total_seconds() + GPS_UTC_S
+    return int(s // 604800), s % 604800

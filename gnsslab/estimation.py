@@ -183,7 +183,7 @@ def solve_velocity(sol: po.Solution, ephs: Dict[int, dict], meas: Dict[int, floa
     for prn in sol.sats:
         if prn not in rates or prn not in meas:
             continue
-        g = po.sat_model(ephs[prn], meas[prn], sol.ecef, corr, iono, lla)
+        g = po.sat_model(ephs[prn], meas[prn], sol.ecef, corr, iono, lla, sat_number=prn)
         z, u, _ = _rate_row(ephs[prn], g, rates[prn], corr)
         rows[prn] = (z, u)
     dev = set(device)
@@ -307,7 +307,7 @@ class Ekf:
         rows, z, pred, r, kind = [], [], [], [], []
         az_el, rejected = {}, {}
         for prn, (tsv, smoothed, cn0) in meas.items():
-            g = po.sat_model(ephs[prn], tsv, x[:3], corr, iono, lla)
+            g = po.sat_model(ephs[prn], tsv, x[:3], corr, iono, lla, sat_number=prn)
             az_el[prn] = (g.az, g.el)
             if g.el < mask_deg:
                 rejected[prn] = f"elevation {g.el:.1f}° below mask"

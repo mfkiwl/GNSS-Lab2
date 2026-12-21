@@ -1576,6 +1576,14 @@ def cmd_pos(args):
         corr.bds_d2 = corrections_from(navc)
         if corr.bds_d2 is not None:
             notes.append(corr.bds_d2.summary() + " – applied (--no-d2 to switch off)")
+    if getattr(args, "has", None):
+        from .has import HasCorrections
+        try:
+            corr.has = HasCorrections.from_json(args.has)
+        except (OSError, ValueError) as e:
+            sys.exit(f"--has: {e}")
+        notes.append(f"HAS: corrections of {len(corr.has.orbit)} orbits and "
+                     f"{len(corr.has.clock)} clocks from {args.has}")
     if getattr(args, "sbas", False):
         corr, extra, more = _sbas_corrections(args, corr, tracks, chans)
         chans, notes = chans + extra, notes + more
@@ -1603,6 +1611,10 @@ def cmd_pos(args):
     t0 = time.time()
     est = _estimator(args, fs, _centre_offset(args), sigma)
     sols = po.positions(chans, fs, args.interval, corr, args.mask, estimator=est)
+    if corr.has is not None:
+        why = ", ".join(f"{n}× {k}" for k, n in sorted(corr.has.rejected.items()))
+        print(f"  HAS applied to {corr.has.used} satellite measurements"
+              + (f"; not applied: {why}" if why else ""))
     if not sols:
         sys.exit("No solution found.")
     z = po.summary(sols, args.reference, week, leap, chans)
@@ -2785,7 +2797,10 @@ def cmd_has(args):
               + f"; C/NAV pages {ch.crc_ok} (CRC failed {ch.crc_bad}), dummy {dummies}")
     print(f"  HAS pages: {col.received}, dummy pages: {col.dummies}, "
           f"messages: {len(col.messages)} (received again: {col.repeats})")
-    out = {"stage": "has", "source": args.file, "channels": [], "messages": []}
+    out = {"stage": "has", "source": args.file, "channels": [], "messages": [],
+           "t0_gps_tow": None}
+    if meta.get("start_utc"):                # GPS/GST second of week at the first sample of the file
+        out["gps_week"], out["t0_gps_tow"] = has.gps_tow_from_utc(meta["start_utc"])
     for tr, ch in zip(tracks, chans):
         out["channels"].append({"prn": tr.prn, "status": tr.status, "pages": ch.crc_ok,
                                 "crc_failed": ch.crc_bad,
@@ -3340,6 +3355,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", metavar="FILE", help="save the result as JSON")
     p.add_argument("--plot", action="store_true", help="show plots")
     p.add_argument("--save", metavar="PNG", help="save the plot to a file")
+    p.add_argument("--has", metavar="JSON",
+                   help="stage 17: apply the Galileo HAS corrections (orbit, clock, code biases) "
+                        "of 'gnsslab has E6FILE --json JSON' – an E6 recording made at the same "
+                        "time (GPS L1 C/A, Galileo E1 and E5b)")
     p.add_argument("--sbas", action="store_true",
                    help="stage 6D: apply EGNOS/SBAS corrections from the same recording")
     p.add_argument("--sbas-test", action="store_true",

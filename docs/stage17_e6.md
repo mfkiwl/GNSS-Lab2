@@ -14,7 +14,7 @@ Precise Point Positioning (PPP).
 | 5 | Command line `gnsslab has` | done |
 | 6 | Real signals: recording with the SPK6618H | done (21 December 2026): 6 satellites, every page valid, HAS messages decoded |
 | 7 | Live operation with its own reading process, user interface | open |
-| 8 | Applying the corrections in a position (orbit, clock, code biases) | open |
+| 8 | Applying the corrections in a position (orbit, clock, code biases) | built, checked with synthetic data; not yet with a real E6 recording made together with L1/E1 |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -172,11 +172,49 @@ coding and the Reed-Solomon decoding are confirmed with real satellites.
 Why E14 shows no pilot is open (its E6-B is tracked and decoded; E6-C may be
 encrypted or switched off on that satellite).
 
+## Applying the corrections (`has.HasCorrections`, `gnsslab pos --has`)
+
+```bash
+gnsslab has e6.bin --json e6has.json          # E6 recording (HackRF A)
+gnsslab pos l1.bin --has e6has.json           # recording made at the same time (HackRF B)
+```
+
+`HasCorrections` keeps the latest orbit, clock and code bias of every
+satellite with its reference time: TOH in the hour of reception, the hour
+before if TOH lies ahead (section 5.2.1). The start time of the E6 recording
+comes from NAME.rec.json (UTC + 18 s = GPS/GST). A satellite is corrected
+only when (section 7):
+
+- an orbit and a clock of the **same IOD set** are there,
+- the orbit's **IODref** equals the ephemeris in use (Galileo IODnav, GPS IODE),
+- both are still **valid** (validity interval of the message, ±5 s allowance),
+- the clock is not "do not use" (4095), and
+- a **code bias** exists for the tracked signal (GPS L1 C/A, Galileo E1-C or E5b-Q).
+
+Otherwise the satellite keeps its broadcast model; `pos` reports how often
+each rule refused it. For a corrected satellite (equations 18–24):
+
+- **orbit**: broadcast position + radial/in-track/cross-track correction,
+  turned into ECEF with the satellite velocity;
+- **clock**: broadcast polynomial without T_GD/BGD and without the Kepler
+  relativity term, + the relativity term −2·x·v/c², + δC/c;
+- **code bias** added to the measured pseudorange in place of T_GD/BGD.
+
+Checked with synthetic data: without orbit and clock correction and with a
+code bias of −c·T_GD the model equals the broadcast one (< 2 cm); 1 m radial
+moves the satellite 1 m away from the Earth's centre; 3 m clock correction
+adds 3 m; each refusal rule fires. The corrections of the real recording load
+(49 orbits, 49 clocks, code biases for L1 C/A, L2, E1-C, E5a-Q, E5b-Q, E6-C)
+with reference times that fit the time of reception.
+
+GPS L5/L2C (CNAV) and Galileo E5a are not corrected yet: HAS refers to the
+LNAV/I/NAV ephemeris (IODE/IODnav), which CNAV and F/NAV need to match first.
+
 ## Not yet
 
+- **A position with HAS on real data.** It needs an E6 recording and an
+  L1/E1 recording made at the same time (two HackRFs). Without a surveyed
+  reference point the gain can only be judged by the scatter, not by the
+  absolute accuracy.
 - **Live operation** with its own reading process, as every new band.
-- **Applying HAS.** The corrections are decoded but not yet used: refined
-  orbit (NTW → ECEF), clock (without the relativistic term of the broadcast
-  clock, eq. 23/24), code biases in place of BGD/TGD, for Galileo E1/E5 and
-  GPS L1/L2C/L5 measurements of the other bands.
 - **E6 position** from the page starts and the ephemeris cache.
