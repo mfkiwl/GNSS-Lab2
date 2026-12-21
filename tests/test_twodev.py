@@ -10,9 +10,11 @@ T_START = 345600.0 + 3600.0
 WEEK = 2448
 
 
-def _channel(prn, rx, eps, start_s, fs, duration=60.0, period=0.1, l2c=False):
-    """Channel of a receiver whose clock runs fast by eps and whose stream starts
-    at the GPS time T_START + start_s (sample 0)."""
+def _channel(prn, rx, eps, start_s, fs, duration=60.0, period=0.1, l2c=False,
+             eps_rate=0.0, delay_m=0.0):
+    """Channel of a receiver whose clock runs fast by eps (+ eps_rate per second:
+    a crystal still warming up) and whose stream starts at the GPS time
+    T_START + start_s (sample 0); delay_m delays the signal (hardware)."""
     eph = nv.example_ephemeris(prn, nv.toe_for(T_START), WEEK)
     if l2c:
         from gnsslab import cnav
@@ -22,7 +24,8 @@ def _channel(prn, rx, eps, start_s, fs, duration=60.0, period=0.1, l2c=False):
     tsv = np.array([po.signal_time(eph, rx, t)[0] for t in t_true])
     k_sv = np.arange(np.ceil(tsv[0] / period), np.floor(tsv[-1] / period)) * period
     t_at = np.interp(k_sv, tsv, t_true)              # true receive time of each period
-    sample = (t_at - T_START - start_s) * (1.0 + eps) * fs
+    tau = t_at - T_START - start_s + delay_m / 299792458.0
+    sample = (tau * (1.0 + eps) + 0.5 * eps_rate * tau ** 2) * fs
     ok = (sample >= 0) & (sample <= duration * fs)
     sample, k_sv = sample[ok], k_sv[ok]
     return po.Channel(prn, eph, sample, np.ones(len(sample), bool), 0, float(k_sv[0]),
@@ -123,3 +126,37 @@ def test_drift_per_serial(tmp_path):
     assert drift.store(0.35, "x.bin", f)                     # top level keeps the devices
     assert drift.load(f, "b1")["drift_ppm"] == 0.186
     assert "HackRF …b1" in drift.start_offset(f, "b1")["offset_source"]
+
+
+def test_crystal_still_warming_up(scene):
+    """21 December 2026: the crystal of the second HackRF changed its rate during
+    the run. A line over the whole recording lags; the tie over 60 s together
+    with the remaining offset in the solution keeps the position."""
+    rx, prns = scene
+    a = [_channel(p, rx, 0.3e-6, 0.0, 4e6, duration=240.0, l2c=True) for p in prns[:4]]
+    b = [_channel(p, rx, 0.1e-6, 0.001, 4e6, duration=240.0, eps_rate=1e-10)
+         for p in prns[4:7]]
+    line = twodev.estimate(a, b, 4e6, 4e6, window_s=0)
+    tie = twodev.estimate(a, b, 4e6, 4e6)
+    assert line.spread_m > 50
+    assert tie.spread_m < 5
+    # the remaining offset in the solution takes up even the lagging line …
+    assert _fix(twodev.joint_channels(a, b, line, 4e6, 4e6), 4e6, rx) < 1
+    # … and with the 60-s tie it is small (the filter keeps it as a slow mean)
+    sols = po.positions(twodev.joint_channels(a, b, tie, 4e6, 4e6), 4e6, 5.0)
+    assert max(abs(s.dev_m) for s in sols) < 10      # 10× the real warm-up
+    assert max(np.linalg.norm(s.ecef - rx) for s in sols) < 1
+
+
+def test_remaining_offset_of_the_second_hackrf(scene):
+    """A delay of the second band that the tie did not see (here: B channels
+    tied with the delay, then 25 m more) is estimated in the solution."""
+    rx, prns = scene
+    a = [_channel(p, rx, 0.3e-6, 0.0, 4e6, l2c=True) for p in prns[:4]]
+    b = [_channel(p, rx, 0.3e-6, 0.0, 4e6) for p in prns[4:7]]
+    tie = twodev.estimate(a, b, 4e6, 4e6, sync=True)
+    late = [_channel(p, rx, 0.3e-6, 0.0, 4e6, delay_m=25.0) for p in prns[4:7]]
+    joint = twodev.joint_channels(a, late, tie, 4e6, 4e6)
+    sols = po.positions(joint, 4e6, 5.0)
+    assert all(s.dev_m == pytest.approx(25.0, abs=1.0) for s in sols)
+    assert max(np.linalg.norm(s.ecef - rx) for s in sols) < 1.0

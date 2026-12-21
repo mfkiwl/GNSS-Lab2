@@ -1863,7 +1863,9 @@ def _two_device_report(rx, args, zz) -> None:
     used = sum(1 for k in (rx.pos_channels or []) if getattr(k, "device", 0))
     print("Second HackRF: " + t.text().split(": ", 1)[1]
           + (f", {rx.tie.restarts} restarts" if rx.tie.restarts else "")
-          + f"; satellites in the last epoch: {used} of the second HackRF")
+          + f"; satellites in the last epoch: {used} of the second HackRF"
+          + (f"; remaining offset {rx.estimator.dev:+.1f} m" if rx.estimator.dev is not None
+             else ""))
     ppm = zz.get("clock_drift_ppm")
     _store_drift(ppm, args.file or "live", args, zz, serial=args.serial or "")
     if ppm is not None and not args.sync:
@@ -1959,10 +1961,12 @@ def _second_receiver(args, lp, cache):
                                   antenna_power=not args.second_no_antenna_power,
                                   serial=args.second_serial)
         try:
-            src = live.HackRFSource(par)
+            src = live.HackRFSource(par, capture=args.second_capture)
         except (FileNotFoundError, ValueError) as e:
             sys.exit(str(e))
         print("Second HackRF (receive only): " + " ".join(src.command))
+        if args.second_capture:
+            print(f"Raw data of the second HackRF is captured to: {args.second_capture}")
     prior = None if args.no_stored_drift else \
         (drift.start_offset(serial=args.second_serial) or None)
     lpb = dataclasses.replace(
@@ -2936,6 +2940,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="VGA gain of the second HackRF (default: as --vga)")
     p.add_argument("--second-no-antenna-power", action="store_true",
                    help="switch off the bias tee of the second HackRF")
+    p.add_argument("--second-capture", metavar="BIN",
+                   help="also write the raw data of the second HackRF to a file")
     p.add_argument("--second-file", metavar="FILE",
                    help="replay: recording of the second HackRF made together with --file")
     p.add_argument("--second-fs", type=_number, default=None,

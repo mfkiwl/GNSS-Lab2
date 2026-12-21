@@ -584,6 +584,7 @@ class Solution:
     isb_b2a_m: Optional[float] = None       # estimated GPS L5–BeiDou B2a bias × c [m]
     isb_e5b_m: Optional[float] = None       # estimated bias of Galileo E5b × c [m]
     isb_b2b_m: Optional[float] = None       # estimated Galileo E5b–BeiDou B2b bias × c [m]
+    dev_m: Optional[float] = None           # stage 16: remaining offset of the second HackRF [m]
     integrity: Optional[dict] = None        # stage 6D: EGNOS protection levels (HPL/VPL)
 
     @property
@@ -824,11 +825,16 @@ def _dop(h: np.ndarray, x: np.ndarray) -> Dict[str, float]:
 
 def solve(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
           corr: Optional[Corrections] = None, mask_deg: float = 5.0,
-          sample: float = 0.0, max_residual: float = 300.0) -> Optional[Solution]:
+          sample: float = 0.0, max_residual: float = 300.0,
+          device: Sequence[int] = ()) -> Optional[Solution]:
     """Position at one epoch from (PRN, satellite time) pairs.
 
     Satellites below the elevation mask are rejected; with more than four
     satellites one gross outlier (residual > max_residual) is removed.
+
+    device (stage 16): satellites of a second HackRF, already tied to the time of
+    the first. What remains of the tie is estimated as one more unknown (dev_m)
+    if at least two of them, one other and one measurement more are there.
     """
     corr = corr or Corrections()
     rejected: Dict[int, str] = {}
@@ -836,9 +842,15 @@ def solve(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
     for _ in range(len(meas)):
         est = [e for e, u in zip(ISB_SYSTEMS, _estimate_isb(meas, corr)) if u]
         need = 4 + len(est)
+        dev = [p for p, _ in meas if p in set(device)]
+        if len(dev) >= 2 and len(meas) - len(dev) >= 1 and len(meas) >= need + 2:
+            need += 1
+        else:
+            dev = []
         if len(meas) < need:
             return None
-        x, b, bias, h, res, az_el, it = _least_squares(meas, ephs, t_rx, corr, est=est)
+        x, b, bias, h, res, az_el, it = _least_squares(meas, ephs, t_rx, corr, est=est,
+                                                       device=dev)
         if np.linalg.norm(x) < 6.0e6 or np.linalg.norm(x) > 7.0e6:
             return None                                  # not on Earth
         low = [p for p, _ in meas if az_el.get(p, (0, 90))[1] < mask_deg]
@@ -857,7 +869,8 @@ def solve(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
                         iterations=it, isb_m=bias.get("galileo"),
                         isb_bds_m=bias.get("beidou"), isb_b1i_m=bias.get("b1i"),
                         isb_e5a_m=bias.get("e5a"), isb_b2a_m=bias.get("b2a"),
-                        isb_e5b_m=bias.get("e5b"), isb_b2b_m=bias.get("b2b"))
+                        isb_e5b_m=bias.get("e5b"), isb_b2b_m=bias.get("b2b"),
+                        dev_m=bias.get("device"))
     return None
 
 
@@ -904,7 +917,8 @@ def positions(channels: Sequence[Channel], fs: float, interval: float = 1.0,
                     sbas_state.add(m, t0 + m.sample / fs)
                     sbas_next += 1
             if estimator is None:
-                sol = solve(meas, ephs, t0 + s / fs, corr, mask_deg, sample=s)
+                sol = solve(meas, ephs, t0 + s / fs, corr, mask_deg, sample=s,
+                            device=[k.prn for k in channels if k.device])
             else:
                 sol, _ = estimator.epoch(channels, s, t0 + s / fs, corr, mask_deg)
             if sol is not None:

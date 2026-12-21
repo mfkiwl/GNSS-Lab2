@@ -404,6 +404,11 @@ class Estimator:
         self._isb_b1i_n = 0
         self.isb_b2b: Optional[float] = None      # Galileo E5b–BeiDou B2b bias [m], likewise
         self._isb_b2b_n = 0
+        # stage 16: what the tie of a second HackRF leaves [m], mean over dev_n epochs
+        self.dev: Optional[float] = None
+        self._dev_n = 0
+        self.dev_n = 30
+        self.dev_jump_m = 100.0
 
     def reset(self) -> None:
         self.initialized = False
@@ -501,8 +506,23 @@ class Estimator:
             else:
                 smooth[k.prn] = (t, False, k.cn0_at(s))
 
-        snapshot = po.solve(list(raw.items()), ephs, t_rx, corr, mask_deg, sample=s) \
-            if len(raw) >= 4 else None
+        device = [k.prn for k in channels if getattr(k, "device", 0) and k.prn in raw]
+        snapshot = po.solve(list(raw.items()), ephs, t_rx, corr, mask_deg, sample=s,
+                            device=device) if len(raw) >= 4 else None
+        if snapshot is not None and snapshot.dev_m is not None and not (
+                self._dev_n >= 5 and abs(snapshot.dev_m - self.dev) > self.dev_jump_m):
+            # the tie follows the crystal of the second HackRF; the rest changes
+            # slowly: running mean over the last dev_n epochs (a jump is not taken)
+            self._dev_n = min(self._dev_n + 1, self.dev_n)
+            self.dev = snapshot.dev_m if self.dev is None else \
+                self.dev + (snapshot.dev_m - self.dev) / self._dev_n
+        if self.dev is not None and device:
+            # the filter has no state for it: the measurements of the second
+            # HackRF are corrected instead (pseudorange − dev)
+            for p in device:
+                if p in smooth:
+                    t, sm, cn = smooth[p]
+                    smooth[p] = (t + self.dev / C, sm, cn)
         if snapshot is not None and snapshot.isb_m is not None:
             # the inter-system bias is a hardware constant: running mean (last 100 epochs)
             self._isb_n = min(self._isb_n + 1, 100)
@@ -576,6 +596,7 @@ class Estimator:
             sol.isb_m = self.isb
             sol.isb_bds_m = self.isb_bds
             sol.isb_b1i_m = self.isb_b1i
+            sol.dev_m = self.dev
         if sol is not None and snapshot is not None:
             far = np.linalg.norm(sol.ecef - snapshot.ecef) > par.reinit_m
             self.diverged = self.diverged + 1 if far else 0

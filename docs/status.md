@@ -53,7 +53,7 @@ recordings work too.
 | Function | Tested with | Notes |
 |---|---|---|
 | Position (Kalman filter, carrier smoothing, Doppler velocity) | ✅ | L1 systems and B1I; L5 band 🧪 |
-| Two HackRFs, one position (stage 16) | ✅ / 🧪 | recordings and 10 min live with independent clocks (L2C + L1/E1); `--sync` (common clock) synthetic only; command line only |
+| Two HackRFs, one position (stage 16) | ✅ / 🧪 | recordings and 2 × 10 min live with independent clocks (L2C + L1/E1), one run captured; `--sync` (common clock) synthetic only; command line only |
 | Guard (jamming, spoofing, plausibility) | ✅ / 🧪 | real: CW lines, sample gaps, clock jumps; a real spoofing attack from the public FGI-SpoofRepo (TG_SFMC): double peaks alarm, C/N0 suspicious, the 70 m position shift itself not reported. Own spoofers only synthetic (from files, never transmitted) |
 | Space weather | ✅ | download of public indices, ΔTEC and ROTI from a 118 s recording |
 | Ephemeris cache, almanac and search prediction | ✅ | GPS, Galileo, BeiDou, GLONASS |
@@ -133,9 +133,11 @@ recordings work too.
   band plans only, processing is a future stage.
 * **Second HackRF (stage 16):** two bands at the same time, one position; the
   second stream is tied to the first by the signals (21 December 2026: recordings
-  1.2 m instead of 14 m; live 10 min with 9–11 satellites, error 9.8 m because of
-  weak satellites of the old antenna). Open: weighting of weak satellites of the
-  second HackRF, the ionosphere-free combination and a cross-band guard check
+  1.2 m instead of 14 m; two live runs of 10 min, the second captured: PDOP
+  21 → 2.7, 95 % of the errors 30 m → 15 m; tie over 60 s and a remaining offset
+  per epoch, after a crystal still warming up made the first run drift). Open:
+  a surveyed reference (the median of about 8 m is common to all signals), the
+  ionosphere-free combination and a cross-band guard check
   (same satellite on two bands), the user interface, `--sync` with a real clock
   cable (only synthetic so far).
 * **Own ADS-B reception (wish list):** decode 1090 MHz with the HackRF as a

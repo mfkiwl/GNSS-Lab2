@@ -2887,7 +2887,9 @@ class LiveReceiver:
                     self.report(f"{sat_text(lc.prn)}: satellite flagged unhealthy "
                                 f"({_health_text(lc.eph)}) – not used")
                 continue
-            tr = lc.tracker.track(copy=False)
+            # the second HackRF's channels are used later, by the first receiver: by
+            # then its tracker has moved its data (21 Dec 2026: 10 s off) – a copy
+            tr = lc.tracker.track(copy=not self.par.positioning)
             d = tr.data
             if len(d["sample"]) < 300:
                 continue

@@ -50,6 +50,11 @@ from .constants import C
 MIN_SATS = 5
 #: spread of the epoch values about the tie [m] up to which it is trusted
 SPREAD_OK_M = 30.0
+#: window of the tie [s]. A crystal that is still warming up changes its rate:
+#: the second HackRF of 21 December 2026 went from −0.162 to −0.223 ppm within
+#: 90 min, and a line over 300 s then lagged by up to about 30 m. Over 60 s the
+#: curvature costs 1–2 m.
+WINDOW_S = 60.0
 
 
 @dataclass
@@ -61,9 +66,28 @@ class Tie:
     epochs: int = 0                 # epochs the fit is based on
     spread_m: Optional[float] = None    # spread of the epoch values about the fit [m]
     points: List[Tuple[float, float]] = field(default_factory=list, repr=False)
+    # recordings: Δ smoothed locally (knot times [s], values [s]); None = the line
+    knots: Optional[Tuple[np.ndarray, np.ndarray]] = field(default=None, repr=False)
 
-    def delta(self, t_a: float) -> float:
-        return self.delta0_s + self.rate * t_a
+    def delta(self, t_a):
+        """Δ at the A time t_a [s] (scalar or array)."""
+        if self.knots is None:
+            return self.delta0_s + self.rate * np.asarray(t_a) if np.ndim(t_a) \
+                else self.delta0_s + self.rate * t_a
+        kt, kd = self.knots
+        t = np.asarray(t_a, float)
+        d = np.interp(t, kt, kd)
+        # beyond the ends: on with the mean rate
+        d = np.where(t < kt[0], kd[0] + self.rate * (t - kt[0]), d)
+        d = np.where(t > kt[-1], kd[-1] + self.rate * (t - kt[-1]), d)
+        return float(d) if np.ndim(t_a) == 0 else d
+
+    def rate_at(self, t_a):
+        """dΔ/dt at t_a (the local crystal difference)."""
+        if self.knots is None or len(self.knots[0]) < 2:
+            return self.rate + 0.0 * np.asarray(t_a)
+        kt, kd = self.knots
+        return np.interp(np.asarray(t_a, float), kt, np.gradient(kd, kt))
 
     @property
     def rate_ppm(self) -> float:
@@ -155,13 +179,34 @@ def fit(points: Sequence[Tuple[float, float]], sync: bool = False,
                [tuple(x) for x in p[keep]])
 
 
+def smooth(tie: Tie, window_s: float = WINDOW_S) -> Tie:
+    """Recordings: Δ from a line through the epoch values within ±window_s/2
+    around every epoch (follows a crystal whose rate changes). The overall line
+    stays as delta0_s and rate (report, extrapolation)."""
+    if tie.sync or len(tie.points) < 3:
+        return tie
+    p = np.array(tie.points, float)
+    t, d = p[:, 0], p[:, 1]
+    out = np.empty(len(t))
+    for i, ti in enumerate(t):
+        m = np.abs(t - ti) <= window_s / 2
+        if m.sum() >= 3 and np.ptp(t[m]) >= 2.0:
+            a, b = np.polyfit(t[m] - ti, d[m], 1)
+            out[i] = b
+        else:
+            out[i] = tie.delta0_s + tie.rate * ti
+    spread = float(np.std((d - out) * C))
+    return replace(tie, knots=(t, out), spread_m=spread)
+
+
 def estimate(chans_a: Sequence[po.Channel], chans_b: Sequence[po.Channel],
              fs_a: float, fs_b: float, sync: bool = False, delta0: float = 0.0,
              interval: float = 1.0, corr: Optional[po.Corrections] = None,
-             mask_deg: float = 5.0) -> Optional[Tie]:
+             mask_deg: float = 5.0, window_s: float = WINDOW_S) -> Optional[Tie]:
     """Tie of two recordings over their common period (every `interval` s).
 
-    delta0: start guess of the offset [s]; recordings started together: 0."""
+    delta0: start guess of the offset [s]; recordings started together: 0.
+    window_s: Δ is smoothed over this window (see smooth); 0 = one line."""
     if not chans_a or not chans_b:
         return None
     begin = max(min(k.sample[np.argmax(k.valid)] for k in chans_a) / fs_a,
@@ -176,25 +221,37 @@ def estimate(chans_a: Sequence[po.Channel], chans_b: Sequence[po.Channel],
         if z is not None:
             points.append((t, z[0]))
             if len(points) >= 3:      # follow the drift between the epochs
-                tie = fit(points, sync)
+                recent = [q for q in points if q[0] >= t - (window_s or 1e9)]
+                tie = fit(recent if len(recent) >= 3 else points, sync)
                 d = tie.delta(t + interval)
             else:
                 d = z[0]
         t += interval
-    return fit(points, sync)
+    tie = fit(points, sync)
+    return smooth(tie, window_s) if tie is not None and window_s else tie
 
 
 def to_frame(chan: po.Channel, tie: Tie, fs_a: float, fs_b: float,
              device: int = 1) -> po.Channel:
     """A channel of the second HackRF in the sample frame and clock of the first."""
     t_b = chan.sample / fs_b
-    # invert t_B = t_A + Δ0 + δ t_A
+    # invert t_B = t_A + Δ(t_A): Δ changes by less than 1 µs per second, two
+    # fixed-point steps are exact to far below a nanosecond
     t_a = (t_b - tie.delta0_s) / (1.0 + tie.rate)
+    if tie.knots is not None:
+        for _ in range(2):
+            t_a = t_b - tie.delta(t_a)
     f_sig = chan.carrier_hz
     f_carrier = chan.f_carrier
     phase = chan.carrier_phase
-    if tie.rate:
-        # B measures every frequency with its own crystal: ε_B f instead of ε_A f
+    if tie.knots is not None:
+        # B measures every frequency with its own crystal: ε_B f instead of ε_A f,
+        # with the rate of the moment (the phase follows Δ itself)
+        if f_carrier is not None:
+            f_carrier = f_carrier + tie.rate_at(t_a) * f_sig
+        if phase is not None:
+            phase = phase + f_sig * (tie.delta(t_a) - tie.delta0_s)
+    elif tie.rate:
         if f_carrier is not None:
             f_carrier = f_carrier + tie.rate * f_sig
         if phase is not None:
@@ -220,7 +277,7 @@ class LiveTie:
     it Δ. When the newest values all leave the line by more than SPREAD_OK_M,
     the tie starts afresh from them (and reports it)."""
 
-    def __init__(self, sync: bool = False, guess_s: float = 0.0, window_s: float = 300.0,
+    def __init__(self, sync: bool = False, guess_s: float = 0.0, window_s: float = WINDOW_S,
                  min_points: int = 5, jump_points: int = 3):
         self.sync, self.guess, self.window_s = sync, guess_s, window_s
         self.min_points, self.jump_points = min_points, jump_points

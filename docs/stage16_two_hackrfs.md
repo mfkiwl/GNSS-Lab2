@@ -135,11 +135,46 @@ core for both receivers together.
   satellites of B faded (E03 down to 16 dB-Hz, PRN 18 lost) and only three L2C
   satellites were left on A. The residuals rose to 12 m (RMS).
 
-So the joint position works live, but with the weak satellites of the old antenna
-it is not yet more accurate than L2C alone with good geometry (8.5 m in the morning
-run with 7 satellites). Open: weight or drop weak satellites of B, the start value
-of the second search (B started from the drift of A, −549 Hz instead of about
-−200 Hz, because no own value was stored yet – now it is).
+**What went wrong in that run, and the fixes.** The residuals of the GPS L1
+satellites of B drifted away together, to −11 m at the end, while the same
+satellite on L2C (G28) stayed at +2 m. Weak signals were not the cause (they are
+weighted by C/N0 anyway). Two faults of the tie:
+
+1. *The tracking data of B were not copied.* The first receiver uses B's channels
+   at its own next epoch; by then B's tracker had moved its data, and the time of
+   B's satellites was off by exactly 10 s in some epochs (found in a replay).
+   Now B hands over a copy.
+2. *The line over 300 s lagged.* The crystal of B was still warming up: −0.162 ppm
+   against A at 15:03, −0.223 ppm at 15:43, −0.242 ppm at 16:28. The tie now uses
+   60 s (`twodev.WINDOW_S`); for recordings Δ is smoothed locally (`twodev.smooth`)
+   and the carrier gets the crystal difference of the moment.
+
+In addition, what the tie leaves is estimated in every epoch as one more unknown
+(`Solution.dev_m`, with at least two satellites of B) and taken off the
+measurements of B as a running mean over 30 epochs (jumps of more than 100 m are
+not taken).
+
+**Second live run with raw data capture (21 December 2026, 16:18, 10 min,
+`--capture`, `--second-capture`).** Same set-up. No gap, compute load 26 %, tie
+ready after 56 s and never restarted (spread 2.3 m, crystal difference −0.242 ppm,
+remaining offset −1.3 m). The residuals are now alike on both devices: RMS 5.7 m
+(A), 5.9 m (B GPS), 6.4 m (B Galileo). The guard reported "Doppler/orbit" once for
+10 s and named the satellite: G18 L2C +132 Hz, the other 7 within ±31 Hz.
+
+The captured 600 s, computed again from the files:
+
+| | satellites | PDOP | horizontal (median / 95 %) | height (median) |
+|---|---|---|---|---|
+| A alone (L2C) | 4 | 21 | 8.4 m / 30 m | −18 m |
+| A + B GPS L1 | 7 | 3.5 | 7.2 m / 20 m | +3 m |
+| A + B GPS L1 + Galileo E1 | 10 | 2.7 | 9.3 m / 15 m | +3 m |
+
+The second HackRF makes the position usable at all (PDOP 21 → 2.7) and much
+steadier (95 % 30 m → 15 m, height −18 m → +3 m). The median of about 8 m stays in
+every variant, also in the L2C run of the morning with 7 satellites (8.5 m): it is
+common to all signals, so it lies in the reference (the position of the L5 band,
+not surveyed) or in the window site, not in the tie. The receiver bias GPS–Galileo
+came out at +10 m (33 ns) with the second HackRF – Galileo is received by B only.
 
 ## Limits
 
