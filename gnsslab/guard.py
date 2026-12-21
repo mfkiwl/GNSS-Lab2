@@ -244,12 +244,14 @@ class Check:
     since: Optional[float] = None   # time of the last increase
     _last_high: float = -1e9
     active: bool = False            # evaluated at least once?
+    evaluated: int = 0              # how often (each call of _set)
+    first_t: Optional[float] = None  # time of the first evaluation
 
     def as_dict(self) -> dict:
         return {"key": self.key, "name": self.name, "kind": self.kind,
                 "level": self.level, "level_text": LEVELS[self.level], "text": self.text,
                 "max_level": self.max_level, "max_text": self.max_text, "since": self.since,
-                "active": self.active}
+                "active": self.active, "evaluated": self.evaluated, "first_t": self.first_t}
 
 
 def _level(value: float, limits: Sequence[float]) -> int:
@@ -564,6 +566,9 @@ class Guard:
     def _set(self, t: float, key: str, level: int, text: str) -> None:
         p = self.p[key]
         p.active = True
+        p.evaluated += 1
+        if p.first_t is None:
+            p.first_t = t
         if level > 0:
             p._last_high = t
         if level > p.level:
@@ -1054,6 +1059,26 @@ class Guard:
                 text += "; measurements corrupted by it"
         return {"level": level, "text": text, "jamming": jam, "spoofing": spoof,
                 "consequences": sorted(conseq)}
+
+    def summary_lines(self) -> List[str]:
+        """End of a run: the overall light and every check – evaluated how often,
+        from when, its level now and the highest it reached. Checks never evaluated
+        are named in one line (no data for them, e.g. no second band)."""
+        z = self.traffic_light()
+        out = [f"Guard at the end: {z['text']}"]
+        idle = []
+        for k, p in self.p.items():
+            if not p.active:
+                idle.append(p.name)
+                continue
+            line = (f"  {p.name}: {LEVELS[p.level]} – {p.text} "
+                    f"({p.evaluated}× from {p.first_t:.0f} s")
+            if p.max_level:
+                line += f"; highest {LEVELS[p.max_level]}: {p.max_text}"
+            out.append(line + ")")
+        if idle:
+            out.append("  not evaluated (no data for them): " + ", ".join(idle))
+        return out
 
     def state(self) -> dict:
         z = self.traffic_light()

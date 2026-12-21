@@ -730,3 +730,22 @@ def test_fixed_antenna_not_judged_with_weak_geometry():
     g, first = _fixed(lambda t: (max(0, t - 450) * 3.0, 0.0), 600, pdop=lambda t: (
         3.6 if t < 300 else 60.0 if t < 400 else 5.0))
     assert first is not None and 450 < first < 510
+
+
+def test_summary_names_every_check():
+    """End of a live run: each check with how often it was evaluated; those without
+    data are named in one line."""
+    import json
+    g = gd.Guard(2e6)
+    g._set(5.0, "band_pair", 0, "3 satellite(s) on both bands agree")
+    g._set(6.0, "band_pair", 1, "G28 L1 against G28 L2C: range +50 m")
+    g._set(7.0, "band_pair", 0, "3 satellite(s) on both bands agree")
+    lines = g.summary_lines()
+    assert lines[0].startswith("Guard at the end: ")
+    pair = next(x for x in lines if x.startswith("  Same satellite, two bands:"))
+    assert "3× from 5 s" in pair and "highest suspicious: G28 L1 against G28 L2C" in pair
+    assert "Same satellite, two bands" not in lines[-1]
+    assert lines[-1].startswith("  not evaluated (no data for them): Level")
+    d = next(c for c in g.state()["checks"] if c["key"] == "band_pair")
+    assert d["evaluated"] == 3 and d["first_t"] == 5.0
+    json.dumps(g.state(), default=float)

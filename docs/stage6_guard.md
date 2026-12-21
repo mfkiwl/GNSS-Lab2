@@ -180,6 +180,13 @@ The text names the kind: “Jamming”, “Spoofing” or both. A single check p
 nothing. You can only rely on it when several checks fit together, for example
 a distant position, a wrong time and double peaks.
 
+**At the end of a live run** (`gnsslab live`) the guard lists every check: its
+level now, how often it was evaluated and from when, and the highest level it
+reached with its text. Checks that never had data (e.g. no second band, no
+aircraft data) are named in one line. The same goes into `--json` as `"guard"`
+(each check with `evaluated` and `first_t`). The live log itself only shows
+changes, so a quiet check would otherwise not show that it ran at all.
+
 ## Commands
 
 ```bash

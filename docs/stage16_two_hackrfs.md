@@ -273,6 +273,14 @@ satellites on both bands): 100 m away → suspicious (77 m), 300 m → alarm (23
 * The range rate sees a spoofer only if its Dopplers differ from the true ones:
   a faked place a few kilometres away changes them by well under 1 m/s, a faked
   motion or a replay (meaconing) with delay drift by more.
-* Not yet seen live; the spoofer is only synthetic (signals for tests exist only
-  as files and are never transmitted).
+* The spoofer is only synthetic (signals for tests exist only as files and are
+  never transmitted).
+
+**First live run (21 December 2026, 18:01, 10 min):** a thin sky in the evening –
+only G26, G27 and G31 on both bands, plus E30 and E34 on B; PDOP 10–11, 20 epochs
+dropped for weak geometry (6–7 satellites against 6 unknowns). No finding of the
+check – but the live log only shows changes, so it could not tell whether the
+check ran at all. Since then a live run ends with a list of all checks and how
+often each was evaluated (also in `--json`). Still to do: a live run in the
+daytime that shows the check evaluated.
 

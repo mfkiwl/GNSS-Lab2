@@ -2145,6 +2145,10 @@ def cmd_live(args):
         print(f"SBAS: {b['summary']}"
               + (f"; corrected now: {', '.join(f'G{p:02d}' for p in b['corrected'])}"
                  if b["corrected"] else ""))
+    if rx.guard:
+        print()
+        for line in rx.guard.summary_lines():
+            print(line)
     zz = z["summary"]
     if not zz:
         print("No position determined. " + (z["note"] or ""))
@@ -2177,8 +2181,11 @@ def cmd_live(args):
         print(f"  {'✓' if p['ok'] else '✗'} {p['text']}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(po.result_dict(list(rx.solutions), zz, args.file or "HackRF live",
-                                     list(rx.messages)), fh, indent=2, ensure_ascii=False)
+            out = po.result_dict(list(rx.solutions), zz, args.file or "HackRF live",
+                                 list(rx.messages))
+            if rx.guard:
+                out["guard"] = rx.guard.state()      # every check, evaluated how often
+            json.dump(out, fh, indent=2, ensure_ascii=False, default=float)
         print(f"Result saved: {args.json}")
 
 
