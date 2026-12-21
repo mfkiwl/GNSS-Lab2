@@ -306,6 +306,7 @@ class Ekf:
         lla = po.ecef_to_lla(x[:3])
         rows, z, pred, r, kind = [], [], [], [], []
         az_el, rejected = {}, {}
+        po.has_datum(corr, [(p, m[0]) for p, m in meas.items()], ephs)
         for prn, (tsv, smoothed, cn0) in meas.items():
             g = po.sat_model(ephs[prn], tsv, x[:3], corr, iono, lla, sat_number=prn)
             az_el[prn] = (g.az, g.el)

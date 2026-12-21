@@ -307,3 +307,34 @@ def test_has_json_round_trip(tmp_path):
     path.write_text(json.dumps(dict(j, t0_gps_tow=None)))
     with pytest.raises(ValueError):
         has.HasCorrections.from_json(str(path))
+
+
+def test_has_uses_what_was_received_by_then():
+    msg = has.example_mt1(prns=(4,))
+    h = has.HasCorrections()
+    t0 = 345600.0 + 1300.0
+    h.add(msg, t0)                                    # TOH 1200 → reference 345600 + 1200
+    later = has.example_mt1(prns=(4,))
+    later.toh = 1290
+    h.add(later, t0 + 90.0)
+    iod = msg.orbit[("galileo", 4)][0]
+    assert h._at("clock", ("galileo", 4), t0 + 10)[1] == 345600.0 + 1200.0
+    assert h._at("clock", ("galileo", 4), t0 + 95)[1] == 345600.0 + 1290.0
+    assert h._at("clock", ("galileo", 4), t0 - 1) is None      # nothing received yet
+    assert h.for_sat("galileo", 4, iod, t0 - 1) is None
+
+
+def test_has_common_part_per_system():
+    from gnsslab import navigation as nav
+    from gnsslab.constants import C
+    e7, e9 = _gps_eph(), nav.example_ephemeris(9, 345600.0, 2448)
+    e9["tgd"] = -2e-9
+    h = _store(e7, 1.0, dc=0.5)
+    h.orbit[("gps", 9)] = (e9["iode"], 0.0, 0.0, 0.0, 345600.0, 300.0, 1)
+    h.clock[("gps", 9)] = (-0.3, 345600.0, 60.0, 1)
+    h.code_bias[("gps", 9)] = {"L1 C/A": 2.0}
+    h.set_datum([("gps", 7, e7, 345610.0), ("gps", 9, e9, 345610.0)])
+    ch7 = -C * e7["tgd"] - 0.5 - 1.0
+    ch9 = -C * e9["tgd"] + 0.3 - 2.0
+    assert h.datum["gps"] == pytest.approx((ch7 + ch9) / 2)
+    assert h.used == 0 and not h.rejected            # the datum does not count as use

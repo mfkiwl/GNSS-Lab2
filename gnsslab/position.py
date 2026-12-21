@@ -706,6 +706,7 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
         dtsv += -2.0 * float(sat @ vel) / C ** 2 + hs["dclock_m"] / C
         sat = sat + ntw_to_ecef(sat, vel, hs["ntw"])
         fast += hs["code_bias_m"]               # corrected pseudorange = measured + CB
+        fast += corr.has.datum.get(system, 0.0)  # without the common part of the system
     if sb is not None:
         sat = sat + np.asarray(sb["dpos"])
     if corr.bds_d2 is not None and eph.get("system") == "b1i":
@@ -760,6 +761,20 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
     return SatModel(sat, d / r, r, r - C * dtsv + delay - fast, dtsv, t_tx, travel, az, el)
 
 
+def has_datum(corr: Corrections, meas, ephs: Dict[int, dict]) -> None:
+    """Stage 17: the common part of the HAS corrections per system of this epoch
+    (has.HasCorrections.set_datum). meas: [(sat number, satellite time)]."""
+    if corr.has is None:
+        return
+    sats = []
+    for prn, tsv in meas:
+        eph = ephs.get(prn)
+        if eph is not None:
+            system = eph.get("system", "gps")
+            sats.append((system, prn - sat_id(system, 0), eph, tsv))
+    corr.has.set_datum(sats)
+
+
 def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
                    corr: Corrections, max_iter: int = 15,
                    est: Sequence[str] = (), device: Sequence[int] = ()):
@@ -785,6 +800,7 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
         col["device"] = 4 + len(est)
         bias["device"] = 0.0
     iono = corr.iono_params or nav.EXAMPLE_IONO_UTC
+    has_datum(corr, meas, ephs)
     n = len(meas)
     cols = 4 + len(est) + (1 if dev else 0)
     for it in range(1, max_iter + 1):

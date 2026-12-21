@@ -14,7 +14,7 @@ Precise Point Positioning (PPP).
 | 5 | Command line `gnsslab has` | done |
 | 6 | Real signals: recording with the SPK6618H | done (21 December 2026): 6 satellites, every page valid, HAS messages decoded |
 | 7 | Live operation with its own reading process, user interface | open |
-| 8 | Applying the corrections in a position (orbit, clock, code biases) | built, checked with synthetic data; not yet with a real E6 recording made together with L1/E1 |
+| 8 | Applying the corrections in a position (orbit, clock, code biases) | done; real check 21 December 2026 with two HackRFs (E6 + L1/E1 at the same time), see below |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -192,7 +192,8 @@ only when (section 7):
 - a **code bias** exists for the tracked signal (GPS L1 C/A, Galileo E1-C or E5b-Q).
 
 Otherwise the satellite keeps its broadcast model; `pos` reports how often
-each rule refused it. For a corrected satellite (equations 18–24):
+each rule refused it. A measurement at time t uses the corrections received
+by then, not the latest of the file. For a corrected satellite (equations 18–24):
 
 - **orbit**: broadcast position + radial/in-track/cross-track correction,
   turned into ECEF with the satellite velocity;
@@ -207,14 +208,56 @@ adds 3 m; each refusal rule fires. The corrections of the real recording load
 (49 orbits, 49 clocks, code biases for L1 C/A, L2, E1-C, E5a-Q, E5b-Q, E6-C)
 with reference times that fit the time of reception.
 
+**Common part per system.** The ICD warns of a common offset of the HAS GPS
+clocks (section 7.3), and the code biases differ from T_GD/BGD by a common
+part too. When the GPS–Galileo bias cannot be estimated (too few satellites;
+it is then held at its value for the broadcast clocks), such a common part
+moves the position: in the real check below by 11 m. So for every epoch the
+mean change of the modelled pseudorange per system is taken out
+(`HasCorrections.set_datum`); the receiver clock and the inter-system bias
+keep their meaning, and only the differences between the satellites of a
+system act. Where the bias is estimated, this changes nothing.
+
+### Real check (21 December 2026)
+
+Two HackRFs at the same time, 180 s, indoors at the window: HackRF A with the
+SPK6618H on E6, HackRF B on L1/E1. E6: E14, E15, E27, E30 tracked, 715 C/NAV
+pages without a CRC error, 22 HAS messages. L1/E1: only five satellites (G02,
+G08, G16, E15, E30; PDOP 6.8), so the GPS–Galileo bias is not estimated.
+
+Change of the modelled pseudorange by HAS (mean over 60 s):
+
+| | G02 | G08 | G16 | E15 | E30 |
+|---|---|---|---|---|---|
+| orbit along the line of sight [m] | −0.07 | +0.01 | −0.11 | −0.09 | −0.23 |
+| clock correction δC [m] | −1.26 | −0.75 | −1.45 | +0.09 | −0.04 |
+| whole change [m] | +2.07 | +2.14 | +2.34 | +0.23 | +0.57 |
+
+GPS changes by about 2.2 m in common, Galileo by about 0.4 m; between the
+satellites of a system only by 0.3 m. Positions without and with HAS (170
+epochs from the first clock correction on):
+
+| | without HAS | with HAS, common part not taken out | with HAS |
+|---|---|---|---|
+| single epochs: shift of the mean E/N/U [m] | – | +5.1 / +5.4 / −9.1 | +0.65 / +0.16 / −0.40 |
+| single epochs: scatter E/N/U [m] | 4.9 / 3.4 / 6.5 | 5.0 / 3.6 / 6.3 | 4.9 / 3.5 / 6.4 |
+| Kalman filter: shift of the mean E/N/U [m] | – | +6.2 / +6.2 / −9.9 | +0.87 / +0.31 / −0.47 |
+| Kalman filter: scatter E/N/U [m] | 4.6 / 3.6 / 7.6 | 4.1 / 3.0 / 6.9 | 4.5 / 3.5 / 7.6 |
+
+The corrections move the position by less than a metre, as decimetre
+corrections should with this geometry. The scatter does not change: indoors
+with five satellites the noise and multipath of the code measurements
+(several metres) dominate, not the orbit and clock errors. Whether HAS makes
+the position more *accurate* cannot be told without a surveyed reference
+point. That needs a free sky, more satellites and a known point.
+
 GPS L5/L2C (CNAV) and Galileo E5a are not corrected yet: HAS refers to the
 LNAV/I/NAV ephemeris (IODE/IODnav), which CNAV and F/NAV need to match first.
 
 ## Not yet
 
-- **A position with HAS on real data.** It needs an E6 recording and an
-  L1/E1 recording made at the same time (two HackRFs). Without a surveyed
-  reference point the gain can only be judged by the scatter, not by the
-  absolute accuracy.
+- **The gain of HAS.** It needs a free sky, more satellites and a surveyed
+  reference point; indoors at the window the code noise hides it.
+- **HAS live**: E6 and L1/E1 at the same time with two HackRFs in `gnsslab live`.
 - **Live operation** with its own reading process, as every new band.
 - **E6 position** from the page starts and the ephemeris cache.

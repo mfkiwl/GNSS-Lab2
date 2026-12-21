@@ -705,13 +705,18 @@ def _valid(vi: Optional[int]) -> float:
 
 @dataclass
 class HasCorrections:
-    """The latest corrections of every satellite with their reference time
-    (GPS = GST seconds of week) and validity: orbits per (gnss, prn) with
-    IODref and IOD set, clocks per (gnss, prn) with IOD set, code biases.
-    A clock belongs to the orbit of the same IOD set (section 7.6)."""
+    """The corrections of every satellite with their reference time (GPS = GST
+    seconds of week) and validity: orbits per (gnss, prn) with IODref and IOD
+    set, clocks per (gnss, prn) with IOD set, code biases. A clock belongs to
+    the orbit of the same IOD set (section 7.6). orbit/clock/code_bias hold the
+    latest; the history holds each with its time of reception, so that a
+    measurement at time t uses what had been received by then (after the fact,
+    as from a file, the latest would lie in the future of earlier epochs)."""
     orbit: Dict[tuple, tuple] = field(default_factory=dict)  # (iod, dr, dit, dct, t, valid, set)
     clock: Dict[tuple, tuple] = field(default_factory=dict)  # (dC or None, t, valid, set)
     code_bias: Dict[tuple, dict] = field(default_factory=dict)
+    history: Dict[tuple, list] = field(default_factory=dict)  # (kind, key) -> [(t_rx, value)]
+    datum: Dict[str, float] = field(default_factory=dict)     # system -> common part [m]
     masks: Dict[int, list] = field(default_factory=dict)
     used: int = 0
     rejected: Dict[str, int] = field(default_factory=dict)
@@ -721,25 +726,66 @@ class HasCorrections:
         t = message_time(msg.toh, t_receive % 604800.0) + \
             (t_receive - t_receive % 604800.0)
         for key, (iod, dr, dit, dct) in (msg.orbit or {}).items():
-            self.orbit[key] = (iod, dr, dit, dct, t, _valid(msg.orbit_vi), msg.iod_set)
+            self._keep("orbit", key, t_receive,
+                       (iod, dr, dit, dct, t, _valid(msg.orbit_vi), msg.iod_set))
         for key, dc in (msg.clock or {}).items():
-            self.clock[key] = (dc, t, _valid(msg.clock_vi), msg.iod_set)
+            self._keep("clock", key, t_receive, (dc, t, _valid(msg.clock_vi), msg.iod_set))
         for key, row in (msg.code_bias or {}).items():
-            self.code_bias[key] = dict(row)
+            self._keep("code_bias", key, t_receive, dict(row))
+
+    def _keep(self, kind: str, key: tuple, t_rx: float, value) -> None:
+        getattr(self, kind)[key] = value
+        self.history.setdefault((kind, key), []).append((t_rx, value))
+
+    def _at(self, kind: str, key: tuple, t: float):
+        """The newest value received by time t; without a history the latest."""
+        hist = self.history.get((kind, key))
+        if not hist:
+            return getattr(self, kind).get(key)
+        best = None
+        for t_rx, value in hist:
+            if (t - t_rx + 302400.0) % 604800.0 - 302400.0 >= 0.0:
+                best = value
+        return best
 
     def _reject(self, why: str) -> None:
-        self.rejected[why] = self.rejected.get(why, 0) + 1
+        if self._counting:
+            self.rejected[why] = self.rejected.get(why, 0) + 1
 
-    def for_sat(self, system: str, prn: int, iod: Optional[int], t: float) -> Optional[dict]:
+    _counting = True
+
+    def set_datum(self, sats) -> None:
+        """Common part of the HAS change of the modelled pseudorange per system, from
+        the satellites (system, number, ephemeris, time) of one epoch. The ICD warns
+        of a common offset of the HAS GPS clocks (section 7.3); the code biases differ
+        from T_GD/BGD by a common part as well. Taken out, the receiver clock and the
+        inter-system bias keep the meaning they have with the broadcast clocks – this
+        matters when the bias cannot be estimated (few satellites) and is held
+        fixed. Only the differences between the satellites of a system remain."""
+        from .constants import C
+        parts: Dict[str, list] = {}
+        for system, num, eph, t in sats:
+            if system not in BIAS_SIGNAL:
+                continue
+            hs = self.for_sat(system, num, eph.get("iode") if system == "gps"
+                              else eph.get("iodnav"), t, count=False)
+            if hs is not None:
+                parts.setdefault(system, []).append(
+                    -C * eph.get("tgd", 0.0) - hs["dclock_m"] - hs["code_bias_m"])
+        self.datum = {k: float(np.mean(v)) for k, v in parts.items()}
+
+    def for_sat(self, system: str, prn: int, iod: Optional[int], t: float,
+                count: bool = True) -> Optional[dict]:
         """Corrections of one satellite at GPS/GST time t (seconds of week), or None:
         orbit and clock of the same IOD set, IODref equal to the ephemeris in use,
         both still valid (a small allowance for the travel time), and a code bias
         for the tracked signal."""
+        self._counting = count
         gnss = "galileo" if system in ("galileo", "e5b") else "gps" if system == "gps" else None
         if gnss is None or iod is None:
             return None
         key = (gnss, prn)
-        o, c = self.orbit.get(key), self.clock.get(key)
+        o, c = self._at("orbit", key, t), self._at("clock", key, t)
         if o is None or c is None:
             self._reject("no orbit or clock")
             return None
@@ -757,12 +803,12 @@ class HasCorrections:
         if c[0] is None:
             self._reject("do not use")
             return None
-        row = self.code_bias.get(key, {})
+        row = self._at("code_bias", key, t) or {}
         cb = next((row[s] for s in BIAS_SIGNAL[system] if s in row), None)
         if cb is None:
             self._reject("no code bias")
             return None
-        self.used += 1
+        self.used += count
         return {"ntw": (o[1], o[2], o[3]), "dclock_m": c[0], "code_bias_m": cb}
 
     @classmethod
