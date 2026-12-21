@@ -35,6 +35,11 @@ PERIOD_MS = 1
 F_CENTER = F_E6                 # centre of the band recording (the E6 band)
 FS_BAND = 12e6
 FILTER_HZ = 10e6
+# live (stage 17): the HAS pages need no precise ranging. 6 MS/s with a 5-MHz filter
+# decoded every page of the real recording (60 s, C/N0 within 1 dB of 12 MS/s) and
+# halves the load, which at 12 MS/s next to the L1 receiver exceeded one process
+FS_LIVE = 6e6
+FILTER_LIVE = 5e6
 PPM_REF = F_E6                  # carrier for the code Doppler and the ppm conversion
 SYMBOL_MS = 1                   # C/NAV symbol (1000 sps)
 PRNS = tuple(range(1, 37))

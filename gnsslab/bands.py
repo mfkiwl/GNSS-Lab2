@@ -69,7 +69,8 @@ L5_BAND = ("l5", "e5a", "b2a")            # 1176.45 MHz, stage 10
 E5B_BAND = ("e5b", "b2b")                 # 1207.14 MHz, stage 14
 L2_BAND = ("l2c",)                        # 1227.60 MHz, stage 15 (1.023 Mchip/s)
 FAST_CODES = L5_BAND + E5B_BAND
-OWN_BANDS = FAST_CODES + L2_BAND          # modern signals in a band of their own
+E6_BAND = ("e6",)                         # 1278.75 MHz, stage 17 (HAS corrections only)
+OWN_BANDS = FAST_CODES + L2_BAND + E6_BAND  # modern signals in a band of their own
 
 G2_BASE, G2_STEP = 1246e6, 437.5e3       # GLONASS L2OF: 1246 MHz + k · 437.5 kHz
 

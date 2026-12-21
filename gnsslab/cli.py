@@ -1972,6 +1972,10 @@ def _second_band(system: str, fs: Optional[float] = None) -> tuple:
     if system == "glonass":
         from . import glonass as glo
         return glo.FS_BAND, glo.F_CENTER, glo.FILTER_HZ, ("glonass",)
+    if system == "e6":                       # stage 17: HAS corrections for the first HackRF
+        from . import e6
+        f = fs or e6.FS_LIVE
+        return f, e6.F_E6, e6.FILTER_LIVE if f <= e6.FS_LIVE else e6.FILTER_HZ, ("e6",)
     parts = _l5_band(system)
     if parts:
         if system in L2_BAND:
@@ -1990,7 +1994,10 @@ def _second_receiver(args, lp, cache):
     first one computes the joint position)."""
     import dataclasses
     from . import drift, hackrf, live
-    fs, fc, bw, systems = _second_band(args.second_system, args.second_fs)
+    second_fs = args.second_fs
+    if args.second_file and second_fs is None:   # a replay: the rate of the recording
+        second_fs = float(_rec_meta(args.second_file).get("fs") or 0) or None
+    fs, fc, bw, systems = _second_band(args.second_system, second_fs)
     if args.second_file:
         _check_file(args.second_file)
         src = live.FileSource(args.second_file, fs, args.format, speed=args.speed)

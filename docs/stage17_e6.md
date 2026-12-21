@@ -13,7 +13,7 @@ Precise Point Positioning (PPP).
 | 4 | HAS messages: Reed-Solomon RS(255,32) from the pages of several satellites; message type 1 (mask, orbit, clock, biases) | done (checked against the ICD example) |
 | 5 | Command line `gnsslab has` | done |
 | 6 | Real signals: recording with the SPK6618H | done (21 December 2026): 6 satellites, every page valid, HAS messages decoded |
-| 7 | Live operation with its own reading process, user interface | open |
+| 7 | Live operation with its own reading process (HAS for the first HackRF's position) | built, replay checked; live run open. User interface open |
 | 8 | Applying the corrections in a position (orbit, clock, code biases) | done; real check 21 December 2026 with two HackRFs (E6 + L1/E1 at the same time), see below |
 
 Synthetic test signals are only ever written to files, never transmitted.
@@ -254,10 +254,41 @@ point. That needs a free sky, more satellites and a known point.
 GPS L5/L2C (CNAV) and Galileo E5a are not corrected yet: HAS refers to the
 LNAV/I/NAV ephemeris (IODE/IODnav), which CNAV and F/NAV need to match first.
 
+## Live: HAS from the second HackRF (`gnsslab live --second-system e6`)
+
+```bash
+gnsslab live --system both --serial 2f566163 \
+             --second-system e6 --second-serial 2e517453     # B with the SPK6618H on E6
+```
+
+The second HackRF receives E6 with its own reading process (as every band),
+tracks the satellites, collects the C/NAV pages of the newest 5 s every 2 s
+and completes the HAS messages; the first HackRF's position uses them from
+the first clock correction on ("HAS corrections in use"). B makes no
+position of its own. Receive time of a message: the computer clock of the
+stream start – seconds are enough to resolve the hour of TOH and to order
+the corrections.
+
+**Sample rate.** At 12 MS/s B's load next to the L1 receiver exceeded one
+process (replay: behind real time after 50 s). The HAS pages need no precise
+ranging: at 6 MS/s with a 5-MHz filter the real recording (60 s, made 6 MS/s
+from the 12 MS/s file) decoded every page, C/N0 within 1 dB. Live E6 thus
+runs at 6 MS/s (`--second-fs 12e6` for the full band). The conversion of the
+raw bytes was made cheaper as well (one float32 conversion whose pairs are the
+complex numbers): 3.6 s instead of 37 s per 90 s of signal of both HackRFs.
+
+**Replay of the two recordings of 21 December 2026** (L1 on A, E6 on B,
+6 MS/s copy, real time, 175 s): B finds E14, E15, E27, E30, the first HAS
+message after 10 s, then a clock message every 10 s (18 in all); A's first
+position at 43 s uses HAS at once. The replay reads both files in threads
+of the same process; it fell behind real time from 114 s on (A and B
+together about 120 % of one process). Live, the HackRFs are read in
+processes of their own – whether the load holds there shows the live run.
+
 ## Not yet
 
 - **The gain of HAS.** It needs a free sky, more satellites and a surveyed
   reference point; indoors at the window the code noise hides it.
-- **HAS live**: E6 and L1/E1 at the same time with two HackRFs in `gnsslab live`.
-- **Live operation** with its own reading process, as every new band.
+- **HAS live with the two HackRFs** (built and checked by replay; the live
+  run is open) and in the user interface.
 - **E6 position** from the page starts and the ephemeris cache.

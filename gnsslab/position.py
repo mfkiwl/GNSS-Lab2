@@ -252,6 +252,7 @@ E5B_ID = 1100         # Galileo En on E5b = E5B_ID + n (stage 14), in the E5b ba
 B2B_ID = 1200         # BeiDou Cn on B2b = B2B_ID + n (stage 14), in the E5b band
 L2C_ID = 1300         # GPS PRN n on L2C = L2C_ID + n (stage 15) – a band of its own
 IF_ID = 1400          # GPS PRN n, ionosphere-free from two bands = IF_ID + n (stage 16)
+E6_ID = 1500          # Galileo En on E6 = E6_ID + n (stage 17; HAS only, no measurement)
 # GNSS whose receiver bias against GPS can be estimated, and the field that holds it
 ISB_SYSTEMS = ("galileo", "beidou", "b1i", "glonass", "e5a", "b2a", "e5b", "b2b", "gps_if")
 ISB_FIELD = {"galileo": "isb_m", "beidou": "isb_bds_m", "b1i": "isb_b1i_m",
@@ -262,11 +263,14 @@ ISB_FIELD = {"galileo": "isb_m", "beidou": "isb_bds_m", "b1i": "isb_b1i_m",
 def sat_id(system: str, prn: int) -> int:
     return {"galileo": GAL_ID, "sbas": SBAS_ID, "beidou": BDS_ID,
             "b1i": B1I_ID, "glonass": GLO_ID, "l5": L5_ID, "e5a": E5A_ID,
-            "b2a": B2A_ID, "e5b": E5B_ID, "b2b": B2B_ID, "l2c": L2C_ID}.get(system, 0) + prn
+            "b2a": B2A_ID, "e5b": E5B_ID, "b2b": B2B_ID, "l2c": L2C_ID,
+            "e6": E6_ID}.get(system, 0) + prn
 
 
 def sat_label(i: int) -> str:
     """Readable name of a satellite id: 'E11', 'G05', 'S121', 'C30' or 'R+03'."""
+    if i > E6_ID:
+        return f"E{i - E6_ID:02d} E6"
     if i > IF_ID:
         return f"G{i - IF_ID:02d} IF"
     if i > L2C_ID:
@@ -341,10 +345,12 @@ def is_l2c(i: int) -> bool:
 
 def is_if(i: int) -> bool:
     """Ionosphere-free combination of two bands (stage 16)."""
-    return i > IF_ID
+    return IF_ID < i <= E6_ID
 
 
 def system_of(i: int) -> str:
+    if i > E6_ID:
+        return "e6"
     if is_if(i):
         return "gps_if"
     if is_l2c(i):

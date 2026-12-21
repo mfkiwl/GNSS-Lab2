@@ -757,7 +757,8 @@ class ChannelTracker:
                 if (k + 1) % lw == 0 and i + 1 >= lw and len(q_blocks) * cq >= lw:
                     b = np.array([c for c, _ in q_blocks[-(lw // cq):]])
                     a, b = float(b.real.sum()), float(np.abs(b.imag).sum())
-                    out["lock"][i + 1 - lw:i + 1] = (a * abs(a) - b * b) / (a * a + b * b)
+                    if a * a + b * b > 0.0:         # zeros: signal dropped behind real time
+                        out["lock"][i + 1 - lw:i + 1] = (a * abs(a) - b * b) / (a * a + b * b)
             elif (k + 1) % lw == 0 and mode == MODE_PLL and i + 1 >= lw \
                     and out["mode"][i + 1 - lw] == MODE_PLL:
                 kk = coh if (coh > 1) else 1

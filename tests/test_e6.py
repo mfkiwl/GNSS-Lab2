@@ -338,3 +338,17 @@ def test_has_common_part_per_system():
     ch9 = -C * e9["tgd"] + 0.3 - 2.0
     assert h.datum["gps"] == pytest.approx((ch7 + ch9) / 2)
     assert h.used == 0 and not h.rejected            # the datum does not count as use
+
+
+def test_live_e6_band_and_labels():
+    from gnsslab import cli, live, position as po
+    fs, fc, bw, systems = cli._second_band("e6")
+    assert (fs, fc, bw, systems) == (6e6, e6.F_E6, 5e6, ("e6",))
+    assert cli._second_band("e6", 12e6)[2] == e6.FILTER_HZ
+    i = po.sat_id("e6", 15)
+    assert po.sat_label(i) == "E15 E6" and po.system_of(i) == "e6" and not po.is_if(i)
+
+    class Fmt:
+        offset = 0
+    iq = live.raw_to_iq(np.array([1, -2, 3, 4, 5], np.int8), Fmt)    # odd byte left out
+    assert iq.dtype == np.complex64 and list(iq) == [1 - 2j, 3 + 4j]

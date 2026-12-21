@@ -87,6 +87,9 @@ from .bands import E5B_BAND, L2_BAND, OWN_BANDS
 from .e5btracking import E5bTracker
 from . import l2c as l2c_mod
 from .l2ctracking import L2cTracker
+from . import e6 as e6_mod
+from . import has as has_mod
+from .e6tracking import E6Tracker
 
 C = po.C
 EPH_VALID_S = 7200.0                 # use an ephemeris ±2 h around t_oe
@@ -107,21 +110,24 @@ SYSTEM_INFO = {
     "b2b": (B2bTracker, 1000, b2b_mod.PRNS, "BeiDou B2b", 20),
     # L2 band at 1227.60 MHz (stage 15): steps of 1 ms, search in blocks of 20 ms
     "l2c": (L2cTracker, 1000, l2c_mod.PRNS, "GPS L2C", 100),
+    # E6 band at 1278.75 MHz (stage 17): the HAS corrections, no position of its own
+    "e6": (E6Tracker, 1000, e6_mod.PRNS, "Galileo E6", 20),
 }
 # L5, E5b and L2 band: code modules of the signals (OWN_BANDS)
 BAND_MODULES = {"l5": l5_mod, "e5a": e5a_mod, "b2a": b2a_mod, "e5b": e5b_mod, "b2b": b2b_mod,
+                "e6": e6_mod,
                 "l2c": l2c_mod}
 # what one search resolves [ms] where that is more than a tracking step: the CM code
 SEARCH_PERIOD_MS = {"l2c": l2c_mod.PERIOD_MS}
 # other systems: F_L1; GLONASS: the band centre (each channel is ±4 MHz from it)
 CARRIER = {"b1i": b1i_mod.F_CARRIER, "glonass": glo.F_CENTER,
            "l5": l5_mod.F_L5, "e5a": l5_mod.F_L5, "b2a": l5_mod.F_L5,
-           "e5b": e5b_mod.F_E5B, "b2b": e5b_mod.F_E5B, "l2c": l2c_mod.F_L2}
+           "e5b": e5b_mod.F_E5B, "b2b": e5b_mod.F_E5B, "l2c": l2c_mod.F_L2, "e6": e6_mod.F_E6}
 # live sample rate of the L5 and E5b band: 10 MS/s keeps the main lobe of the 10.23-Mchip/s
 # codes well enough (synthetic tests) and halves the tracking load of 20 MS/s
 # orbit of a signal: the almanac of the system on L1 (stage 10: L5 band; B1I)
 ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "b1i": "beidou",
-                "e5b": "galileo", "b2b": "beidou", "l2c": "gps"}
+                "e5b": "galileo", "b2b": "beidou", "l2c": "gps", "e6": "galileo"}
 L5_LIVE_FS = 10e6
 # attempts to find a satellite again after a data gap: (wait since the attempt before [s],
 # integration [ms]). A satellite at 35 dB-Hz was found in 16 of 25 searches of 40 ms and
@@ -228,13 +234,12 @@ class RingBuffer:
 # Data sources
 # ---------------------------------------------------------------------------
 def raw_to_iq(raw: np.ndarray, fmt) -> np.ndarray:
-    seg = raw.astype(np.float32)
+    """Interleaved I/Q of the HackRF as complex64: one conversion to float32,
+    whose pairs already are the complex numbers (no copies of I and Q)."""
+    seg = raw[:raw.size // 2 * 2].astype(np.float32)
     if fmt.offset:
         seg -= fmt.offset
-    iq = np.empty(seg.size // 2, dtype=np.complex64)
-    iq.real = seg[0::2]
-    iq.imag = seg[1::2]
-    return iq
+    return seg.view(np.complex64)
 
 
 class Source:
@@ -1149,6 +1154,7 @@ class LiveChannel:
     week: Optional[int] = None
     next_nav: int = 0
     flagged: bool = False                          # unhealthy satellite already reported
+    has_seen: set = field(default_factory=set)     # E6: page starts already collected [s]
 
     @property
     def prn(self) -> int:
@@ -1311,6 +1317,11 @@ class LiveReceiver:
         self.nequick: Optional[dict] = None  # Galileo ai0–ai2 for NeQuick G (I/NAV word 5)
         self.b1i_iono: Optional[dict] = None  # BeiDou Klobuchar of D1 (if no BDGIM)
         self.d2 = d2nav.D2Corrections()        # BeiDou GEO corrections (beta)
+        # stage 17: HAS corrections received on E6 (for the partner's position)
+        self.has_col = has_mod.HasCollector()
+        self.has_corr = has_mod.HasCorrections() if "e6" in self.par.systems else None
+        self._has_used = 0
+        self._e6_pages: Dict[int, list] = {}   # E6: newest (second, page or None for dummy)
         self._d2_counts = (0, 0)
         self.leap_other: Optional[int] = None   # GPS − UTC from Galileo or BeiDou
         self.almanac = alm_mod.AlmanacStore(self.cache.almanacs if self.par.cache else None)
@@ -2241,6 +2252,9 @@ class LiveReceiver:
             if lc.glonass:
                 self._navigation_glonass(lc)
                 continue
+            if lc.system == "e6":
+                self._navigation_e6(lc)
+                continue
             if lc.l5band:
                 self._navigation_l5band(lc)
                 continue
@@ -2492,6 +2506,39 @@ class LiveReceiver:
 
     # messages kept per channel (about 100 s): CNAV 6 s, F/NAV pages 10 s, B-CNAV2 3 s
     L5_KEEP = {"l5": 16, "e5a": 10, "b2a": 32, "b2b": 90, "l2c": 8}
+
+    def _navigation_e6(self, lc: LiveChannel) -> None:
+        """Stage 17: C/NAV pages of the stored window into the HAS collector; a
+        completed message of type 1 updates the corrections. Receive time: the
+        computer clock of the stream start (seconds are enough: it resolves the
+        hour of TOH and orders the corrections)."""
+        # only the newest 5 s: two whole pages and more beyond the last call (2 s);
+        # the whole window every time costs more than the receiver can spare
+        tr = _tail(lc.tracker.track(copy=False), 5000, 1)
+        ch = has_mod.decode_track(tr)
+        for t, page in ch.pages:
+            key = round(t)
+            if key in lc.has_seen:
+                continue
+            lc.has_seen.add(key)
+            self._e6_pages.setdefault(lc.prn, []).append((key, page))
+            del self._e6_pages[lc.prn][:-120]
+            msg = self.has_col.add(page)
+            if msg is None or msg.mt != 1:
+                continue
+            t_rx = (gps_seconds(self.source.reference_time + t)) % 604800.0
+            try:
+                mt1 = has_mod.parse_mt1(msg.data, self.has_corr.masks)
+            except ValueError as e:
+                self.report(f"HAS: message {msg.mid} not readable ({e})")
+                continue
+            self.has_corr.add(mt1, t_rx)
+            parts = [w for w, v in (("mask", mt1.mask), ("orbit", mt1.orbit),
+                                    ("clock", mt1.clock), ("code biases", mt1.code_bias)) if v]
+            self.report(f"HAS: message {msg.mid} ({msg.k} pages, from "
+                        f"{' '.join(f'E{p:02d}' for p in msg.prns)}): {', '.join(parts)}")
+        for key in sorted(lc.has_seen)[:-120]:
+            lc.has_seen.discard(key)
 
     def _navigation_l5band(self, lc: LiveChannel) -> None:
         """GPS L5 and L2C (CNAV), Galileo E5a (F/NAV), BeiDou B2a (B-CNAV2) and B2b
@@ -2942,11 +2989,20 @@ class LiveReceiver:
         if self.sbas is not None:
             self.sbas.feed(self._gps_time_of)
             corr.sbas = self.sbas.corr
+        hc = self.has_corr if self.has_corr is not None else \
+            getattr(self.partner, "has_corr", None)
+        if hc is not None and hc.clock:          # stage 17: HAS of the E6 HackRF
+            corr.has = hc
         sol, snapshot = self.estimator.epoch(chans, s, self.t0 + s / self.fs, corr,
                                              self.par.mask_deg)
         if sol is None:
             self.note = "no solution (geometry or measurement errors)"
             return
+        if corr.has is not None and corr.has.used and not self._has_used:
+            self.report(f"HAS corrections in use ({len(corr.has.clock)} clocks, "
+                        f"{len(corr.has.orbit)} orbits from E6)")
+        if corr.has is not None:
+            self._has_used = corr.has.used
         pdop = max(float((getattr(x, "dop", None) or {}).get("pdop", 0.0) or 0.0)
                    for x in (sol, snapshot) if x is not None)
         if not pdop <= self.par.max_pdop:                  # also inf / nan
@@ -3002,6 +3058,10 @@ class LiveReceiver:
             state = "unhealthy – not used"
         elif lc.eph is not None and lc.time_mark is not None:
             state = "ready"
+        elif lc.system == "e6":                  # stage 17: HAS pages only
+            n_has = sum(1 for _, p in self._e6_pages.get(lc.prn, ()) if p is not None)
+            state = (f"C/NAV: {len(lc.has_seen)} pages, HAS {n_has}" if lc.has_seen
+                     else "PLL, waiting for a C/NAV page (1 s)")
         elif lc.l5band and lc.system != "e5b":
             what = {"l5": "a message (6 s)", "e5a": "a page (10 s)", "b2a": "a frame (3 s)",
                     "b2b": "a frame (1 s)", "l2c": "a message (12 s)"}
