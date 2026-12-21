@@ -251,8 +251,22 @@ with five satellites the noise and multipath of the code measurements
 the position more *accurate* cannot be told without a surveyed reference
 point. That needs a free sky, more satellites and a known point.
 
-GPS L5/L2C (CNAV) and Galileo E5a are not corrected yet: HAS refers to the
-LNAV/I/NAV ephemeris (IODE/IODnav), which CNAV and F/NAV need to match first.
+**Which measurements HAS can correct.** HAS corrects one broadcast message
+per system (ICD table 21, "Navigation Message index"): Galileo **I/NAV** and
+GPS **LNAV** – nothing else is defined. So GNSS-Lab corrects GPS L1 C/A,
+Galileo E1 and Galileo E5b (I/NAV on E5b-I). Not corrected:
+
+- **GPS L5 and L2C** use the CNAV orbit and clock, which HAS does not refer to.
+  The code biases for L2C (L2 CL) are in the messages, but they belong to the
+  LNAV clock: a corrected L2C measurement needs the LNAV ephemeris of the same
+  satellite (from L1, with IODE = IODref) in place of CNAV.
+- **Galileo E5a** uses F/NAV, whose clock refers to E1/E5a, not to E1/E5b like
+  I/NAV. The same IODnav does not make the clocks equal; a corrected E5a
+  measurement needs the I/NAV clock with the E5a-Q code bias.
+
+Both would mean taking the ephemeris of another signal (from the L1/E1 band
+or the cache) into a band of its own – possible, but only worth it when that
+band is used for positions together with HAS; not built.
 
 ## Live: HAS from the second HackRF (`gnsslab live --second-system e6`)
 
