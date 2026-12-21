@@ -325,7 +325,7 @@ def test_filter_keeps_the_bias_when_the_clock_reference_changes():
     est = es.Estimator(1e6)
     seen = []
 
-    def solve(meas, ephs, t_rx, corr, mask, sample=0.0):
+    def solve(meas, ephs, t_rx, corr, mask, sample=0.0, **kw):
         seen.append(corr)
         sol = po.Solution.__new__(po.Solution)
         sol.__dict__.update({f: None for f in po.Solution.__dataclass_fields__})
