@@ -162,6 +162,10 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
         ["12", "Satellite status from the signal and from the operators (NAVCEN, GSC): "
                "info file, comparison as a spoofing hint",
               c("satstatus") + ", " + c("live --satstatus-online")],
+        ["13", "Fixed antenna and second band: two guard checks found with a real "
+               "spoofing attack – a fixed antenna must not move away from its anchor or "
+               "drift; positions of a second band of the same antenna must agree",
+              c("live --stationary") + ", " + c("guard --second-band")],
         ["14", "E5b band (1207.14 MHz): Galileo E5b and BeiDou B2b, each alone or "
                "jointly, also live",
               c("record --band e5b") + ", " + c("--system e5b+b2b")],
