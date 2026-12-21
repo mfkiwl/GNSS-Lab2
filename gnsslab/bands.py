@@ -134,3 +134,19 @@ def table() -> List[List[str]]:
                      f"{lo / 1e6:.1f}–{hi / 1e6:.1f}", b.status,
                      "" if b.in_antenna_range() else "multi-band antenna"])
     return rows
+
+
+def band_for_system(system: str) -> Band:
+    """The recording band of a --system value (stage 16: the default centre
+    frequency of a second recording). B1I band files of 'gnsslab split' use the
+    L1 convention of --fc."""
+    parts = set(system.split("+"))
+    if parts & {"l5", "e5a", "b2a"}:
+        return get("l5")
+    if parts & {"e5b", "b2b"}:
+        return get("e5b")
+    if "l2c" in parts:
+        return get("l2")
+    if "glonass" in parts:
+        return get("glonass")
+    return get("l1")

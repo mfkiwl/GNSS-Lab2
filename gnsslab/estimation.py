@@ -39,7 +39,7 @@ looks for.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -392,6 +392,9 @@ class Estimator:
         self.full_since: Optional[float] = None   # sample of the first full epoch of the filter
         self.lo_hz: Optional[float] = None         # estimated local-oscillator error [Hz]
         self._lo_n = 0
+        # stage 16: the same for further HackRFs (device → [Hz, count]); its own
+        # synthesizer and, without a common clock, its own crystal
+        self.lo_dev: Dict[int, List[float]] = {}
         self._prev: Dict[int, Tuple[float, float, float]] = {}   # prn: (sample, p, phase)
         self.isb: Optional[float] = None          # GPS–Galileo bias [m], averaged over snapshots
         self._isb_n = 0
@@ -416,8 +419,9 @@ class Estimator:
 
     def _update_lo(self, channels: Sequence[po.Channel], s: float, t_rx: float,
                    max_gap: float) -> None:
-        """Common code-minus-carrier rate of all satellites -> oscillator error."""
-        rates = []
+        """Common code-minus-carrier rate of all satellites -> oscillator error
+        (one value per HackRF, stage 16)."""
+        rates: Dict[int, list] = {}
         now = {}
         for k in channels:
             t, ph = k.t_sv(s), k.phase(s)
@@ -430,16 +434,32 @@ class Estimator:
                 continue
             dt = (s - old[0]) / self.fs
             # code change minus carrier change, in cycles per second
-            rates.append(((p - old[1]) / k.wavelength + (ph - old[2])) / dt
-                         - self.par.carrier_offset_hz)
+            rates.setdefault(getattr(k, "device", 0), []).append(
+                ((p - old[1]) / k.wavelength + (ph - old[2])) / dt - self.par.carrier_offset_hz)
         self._prev = now
-        if len(rates) < 3:
-            return
-        r = float(np.median(rates))
-        if self.lo_hz is not None and abs(r - self.lo_hz) > 200.0:
-            return                                      # cycle slip or code jump
-        self._lo_n = min(self._lo_n + 1, int(self.par.lo_tau))
-        self.lo_hz = r if self.lo_hz is None else self.lo_hz + (r - self.lo_hz) / self._lo_n
+        for dev, rr in rates.items():
+            if len(rr) < (3 if dev == 0 else 2):
+                continue
+            r = float(np.median(rr))
+            if dev == 0:
+                if self.lo_hz is not None and abs(r - self.lo_hz) > 200.0:
+                    continue                            # cycle slip or code jump
+                self._lo_n = min(self._lo_n + 1, int(self.par.lo_tau))
+                self.lo_hz = r if self.lo_hz is None else \
+                    self.lo_hz + (r - self.lo_hz) / self._lo_n
+                continue
+            v = self.lo_dev.get(dev)
+            if v is not None and abs(r - v[0]) > 200.0:
+                continue
+            n = min((v[1] if v else 0) + 1, int(self.par.lo_tau))
+            self.lo_dev[dev] = [r if v is None else v[0] + (r - v[0]) / n, n]
+
+    def lo_of(self, device: int) -> Optional[float]:
+        """Oscillator error of a HackRF [Hz]; a second one without its own estimate
+        yet borrows that of the first."""
+        if device and device in self.lo_dev:
+            return self.lo_dev[device][0]
+        return self.lo_hz
 
     def can_bridge(self, s: float) -> bool:
         """True if a running filter may continue with only bridge_sats satellites at s."""
@@ -468,6 +488,9 @@ class Estimator:
                 self.hatch.state.pop(k.prn, None)
                 continue
             raw[k.prn] = t
+            # per HackRF (stage 16): its own oscillator error
+            offset = par.carrier_offset_hz + (self.lo_of(getattr(k, "device", 0)) or 0.0)
+            self.hatch.offset = offset
             if par.velocity:
                 f = k.doppler(s, self.fs, par.doppler_half_s)
                 if f is not None:

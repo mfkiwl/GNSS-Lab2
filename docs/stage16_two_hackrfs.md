@@ -1,0 +1,152 @@
+# Stage 16: two HackRFs, one position
+
+Each HackRF receives one band. With two of them, two bands are received at the
+same time – for example GPS L2C with the multi-band antenna on one and GPS L1 and
+Galileo E1 with the old window antenna on the other – and all their satellites go
+into one position.
+
+Receive only, as everywhere in GNSS-Lab: both devices run `hackrf_transfer -r`,
+each picked by its serial number (`-d`).
+
+## The problem: two clocks
+
+Every HackRF has its own crystal. Without a cable between them:
+
+- the sample clocks run at slightly different rates (the two devices here differ
+  by 0.16 ppm, about 49 m of range per second),
+- the two streams start at slightly different moments (two processes, two USB
+  transfers).
+
+A plain least-squares solution would need one receiver clock per device, that is
+one unknown more than with one HackRF: at least **5 satellites, at least one on
+each device**.
+
+## The tie
+
+Both streams see the same GPS time, so the second stream can be tied to the first
+by the signals alone – no clock cable, no trigger:
+
+    t_B = t_A + Δ(t_A),     Δ(t) = Δ0 + δ · t
+
+Δ0 is the start offset, δ = ε_B − ε_A the difference of the two crystal errors.
+At every epoch the pseudoranges of both devices go into one solution with the
+extra unknown "clock of B against A" (`position._least_squares(..., device=…)`).
+If Δ is right, that clock is zero; otherwise it is −c·(Δ − Δ_true), and Δ improves
+by b_B / c (three iterations). A straight line through the epoch values gives Δ0
+and δ (`twodev.fit`, robust against single bad epochs).
+
+Once tied, the channels of B are expressed in the frame of A (`twodev.to_frame`):
+
+- code periods get the sample numbers of A,
+- carrier frequency and phase get the clock of A (+ δ · f),
+- what remains is the synthesizer error of each device: the estimator now keeps
+  one per HackRF (`Estimator.lo_of`).
+
+From there every later stage treats the satellites of B like those of A: Kalman
+filter, carrier smoothing, Doppler velocity, the guard. The hardware delay of the
+second band (filters, cable) ends up in Δ0 – the satellites of B then fit those of
+A, which is all the position needs.
+
+Live, the tie is kept over the last 300 s (`twodev.LiveTie`). It is used once it
+rests on 5 epochs and its spread is below 30 m. A data gap of one stream shifts its
+sample count and with it Δ: when the newest three values all leave the line by
+more than 30 m, the tie starts afresh from them. Until the tie is ready the first
+HackRF computes alone, as before.
+
+## Synchronised HackRFs (`--sync`)
+
+With CLKOUT of one HackRF on CLKIN of the other both run on the same crystal. Then
+δ = 0 by construction and only the constant Δ0 is estimated. If the epoch values do
+not stay constant, the tie says so ("probably not synchronised") and is not used.
+
+Note: a HackRF with a PortaPack and a built-in TCXO may already drive CLKIN from
+that TCXO. Check this before connecting a clock cable. GNSS-Lab never needs the
+cable: without `--sync` the tie estimates the crystal difference itself.
+
+## Clock drift per device
+
+The stored receiver clock drift (`drift.json`, start value of the frequency
+offset for searches) is now kept per serial number. After a live run with two
+HackRFs each gets its own value: A from the position, B from A plus δ. Runs
+without a serial number keep using the top-level value as before.
+
+## Commands
+
+From two recordings made at the same time:
+
+    gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \
+        --second b_l1.bin --second-system gps
+
+Live (serial numbers or their last digits, as `hackrf_info` shows them):
+
+    gnsslab live --system l2c --lna 24 --serial 2e517453 \
+        --second-system both --second-serial 2f566163
+
+Replay of two recordings: `gnsslab live --file a.bin --second-file b.bin
+--second-system …`. Further options: `--second-lna`, `--second-vga`,
+`--second-no-antenna-power`, `--second-fs`, `--second-offset` (file mode, start
+of B minus start of A), `--sync`.
+
+## Checked so far
+
+**Step 1, hardware (21 December 2026).** Both HackRFs (PortaPack, TCXO, firmware
+2.4.0) on their own USB buses, 60 s at the same time with 4 MS/s each: no overrun,
+no gap (`gnsslab gaps` on both). Crystal errors +0.348 ppm (A) and about +0.19 ppm
+(B).
+
+**Recordings (same 60 s).** A: GPS L2C, 6 satellites. B: GPS L1 with the old
+antenna, 4 satellites, 2 of them with a complete ephemeris – not enough for a
+position of its own. Together:
+
+| | satellites | PDOP | horizontal error (median) |
+|---|---|---|---|
+| A alone (L2C) | 6 | 3.4 | 14.3 m |
+| A + B (L2C + L1) | 8 | 2.8 | 1.2 m |
+
+The error is measured against the position of the L5 band (live run of 20 December
+2026), which is itself not surveyed. Tie: start offset below 1 µs (both recordings
+started within a microsecond), crystal difference −0.162 ppm, spread 5 m over 59
+epochs. After the tie, the Dopplers of both devices agree to 1 Hz.
+
+**Replay of both recordings through the live path**: tie ready after 5 epochs
+(−0.164 ppm), then 9 satellites in the position (3 of B).
+
+**Synthetic tests** (`tests/test_twodev.py`): free-running crystals 0.8 ppm apart
+with a start offset of 3.2 ms and different sample rates (4 and 20 MS/s), common
+clock, `--sync` with clocks that differ (detected), too few satellites, the carrier
+correction and the drift per serial number.
+
+**Live with both HackRFs (21 December 2026, 15:33, 10 min).** A: SPK6618H on L2C
+(LNA 24), B: old window antenna on GPS L1 and Galileo E1 (LNA 24 as well, by
+default the value of `--lna`). Both streams without a gap, compute load 23 % of one
+core for both receivers together.
+
+- Tie ready after a few epochs; at the end start offset −0.048 ms, crystal
+  difference −0.223 ppm (the recording 90 min earlier: −0.162 ppm – the second
+  HackRF had just been plugged in, its TCXO was still settling), spread 11.6 m over
+  146 epochs. Twice three epochs in a row left the line by more than 30 m (a weak
+  satellite of B, PRN 26 at 27 dB-Hz, lost and found several times) and the tie
+  started afresh; it was ready again 2 s later each time.
+- First position after 66 s, 534 positions, 526 of them with satellites of B:
+  usually 4 L2C (A) and 5–7 of B (GPS and Galileo), PDOP 3.1–3.4 instead of about 7
+  with A alone.
+- Error against the L5 band: 9.8 m horizontally (median, 95 % below 27 m); in the
+  first 450 s 5–8 m, in the last 90 s 17–23 m with up to 19 m in height, while
+  satellites of B faded (E03 down to 16 dB-Hz, PRN 18 lost) and only three L2C
+  satellites were left on A. The residuals rose to 12 m (RMS).
+
+So the joint position works live, but with the weak satellites of the old antenna
+it is not yet more accurate than L2C alone with good geometry (8.5 m in the morning
+run with 7 satellites). Open: weight or drop weak satellites of B, the start value
+of the second search (B started from the drift of A, −549 Hz instead of about
+−200 Hz, because no own value was stored yet – now it is).
+
+## Limits
+
+- Two different bands only: a satellite id received by both devices (same band
+  on both) is used from the first one only.
+- After a gap the second HackRF waits for its own time marks (the time sharing of
+  the L5, E5b and L2 bands works within one device).
+- Not yet in the user interface (command line only).
+- No ionosphere-free combination yet, and no cross-band guard check (L1 against
+  L2C/L5 of the same satellite) – the obvious next steps with two bands.

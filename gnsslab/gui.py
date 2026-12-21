@@ -3465,7 +3465,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "position, live operation, jamming/spoofing guard, OSNMA, space weather, "
             "aircraft as GNSS observers (online ADS-B data), the satellite status of "
             "signal and operators and checks for a fixed antenna and a second band, "
-            "stage by stage.</p>"
+            "two HackRFs for one position (command line), stage by stage.</p>"
             "<p><b>Receive only.</b> Synthetic signals are generated as files only "
             "and must never be transmitted.</p>"
             "<p>Copyright Stefan Junger<br>"

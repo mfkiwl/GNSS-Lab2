@@ -48,6 +48,7 @@ class RecordParams:
     antenna_power: bool = True        # -p: bias tee 3.3 V for an active antenna
     bandwidth: Optional[float] = None  # -b: baseband filter [Hz]; None = hackrf_transfer's
                                        # default (0.75 × fs)
+    serial: Optional[str] = None      # -d: which HackRF (stage 16; None = the first found)
 
     @property
     def samples(self) -> int:
@@ -99,6 +100,10 @@ def command(path: str, par: RecordParams, program: Optional[str] = None) -> List
          "-p", "1" if par.antenna_power else "0"]
     if par.bandwidth is not None:
         b += ["-b", str(int(round(par.bandwidth)))]
+    if par.serial:
+        if not re.fullmatch(r"[0-9a-fA-F]{1,32}", par.serial):
+            raise ValueError(f"HackRF serial number {par.serial!r} invalid (hex digits)")
+        b += ["-d", par.serial]
     if par.duration is not None:
         b += ["-n", str(par.samples)]
     check_receive_only(b)
@@ -283,3 +288,28 @@ def record(path: str, par: RecordParams, output=print,
     rec.returncode = rec.wait()
     return rec
 
+
+
+def serials(program: Optional[str] = None) -> List[str]:
+    """Serial numbers of the connected HackRFs (hackrf_info; read only)."""
+    import subprocess
+    info = os.path.join(os.path.dirname(program or find_program() or PROGRAM), "hackrf_info")
+    try:
+        out = subprocess.run([info if os.path.exists(info) else "hackrf_info"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return re.findall(r"Serial number:\s*([0-9a-fA-F]+)", out)
+
+
+def resolve_serial(text: str, found: Optional[List[str]] = None) -> str:
+    """Full serial number from its end (e.g. the last 8 digits, as hackrf_info
+    and GNSS-Lab show them); ValueError if none or several match."""
+    found = serials() if found is None else found
+    hits = [s for s in found if s.lower().endswith(text.lower())]
+    if len(hits) != 1:
+        raise ValueError(f"HackRF '{text}': " + ("not connected" if not hits else
+                                                 "several match – give more digits")
+                         + (f" (connected: {', '.join('…' + s[-8:] for s in found)})"
+                            if found else " (no HackRF found)"))
+    return hits[0]

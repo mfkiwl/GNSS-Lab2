@@ -401,6 +401,7 @@ class Channel:
     carrier_phase: Optional[np.ndarray] = None   # accumulated carrier NCO phase [cycles]
     cn0: Optional[np.ndarray] = None             # C/N0 estimate [dB-Hz] per code period
     period_s: float = 0.001                      # code period (Galileo E1: 4 ms)
+    device: int = 0                              # receiving HackRF (stage 16: 1 = second one)
 
     @property
     def system(self) -> str:
@@ -725,13 +726,16 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
 
 def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
                    corr: Corrections, max_iter: int = 15,
-                   est: Sequence[str] = ()):
+                   est: Sequence[str] = (), device: Sequence[int] = ()):
     """Gauss-Newton solution. Returns (x, b, biases, H, residuals, az_el, iterations).
 
     Unknowns: position, receiver clock b and, for every system in `est`
     (galileo, beidou, b1i), the bias of its pseudoranges against the clock
     (one more column each, 1 for the rows of that system). biases: system →
     value [m] for the estimated systems.
+
+    device (stage 16): satellites received by a second HackRF; they get one more
+    column, the clock of that device against the first ("device" in biases).
     """
     x = np.zeros(3)
     b = 0.0
@@ -740,9 +744,13 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
         corr = replace(corr, **{ISB_FIELD[e]: 0.0 for e in est})
     col = {e: 4 + i for i, e in enumerate(est)}
     bias = {e: 0.0 for e in est}
+    dev = set(device)
+    if dev:
+        col["device"] = 4 + len(est)
+        bias["device"] = 0.0
     iono = corr.iono_params or nav.EXAMPLE_IONO_UTC
     n = len(meas)
-    cols = 4 + len(est)
+    cols = 4 + len(est) + (1 if dev else 0)
     for it in range(1, max_iter + 1):
         h = np.zeros((n, cols))
         dz = np.zeros(n)
@@ -756,11 +764,14 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
             if near:
                 az_el[prn] = (g.az, g.el)
             sy = system_of(prn)
-            dz[j] = C * (t_rx - tsv) - (g.model + b + bias.get(sy, 0.0))
+            dz[j] = C * (t_rx - tsv) - (g.model + b + bias.get(sy, 0.0)
+                                        + (bias["device"] if prn in dev else 0.0))
             h[j, :3] = -g.u
             h[j, 3] = 1.0
             if sy in col:
                 h[j, col[sy]] = 1.0
+            if prn in dev:
+                h[j, col["device"]] = 1.0
         dx, *_ = np.linalg.lstsq(h, dz, rcond=None)
         x = x + dx[:3]
         b += dx[3]

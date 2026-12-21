@@ -1122,6 +1122,10 @@ class LiveParams:
     satstatus_online: bool = False
     satstatus_fetch: Optional[Callable] = None  # tests: url → page
     satstatus_cache: Optional[str] = None       # folder of the pages (None: data folder)
+    # stage 16: second HackRF – its receiver only tracks and decodes, the first one
+    # computes the joint position
+    positioning: bool = True
+    label: str = ""                             # prefix of its messages, e.g. "B"
 
 
 @dataclass
@@ -1317,6 +1321,8 @@ class LiveReceiver:
         self._released: Dict[int, float] = {}       # unhealthy satellites: not searched until …
         self._next_release = 0.0
         self.gps_offset_hz: Optional[float] = None  # from the last reliable GPS search
+        self.partner: Optional["LiveReceiver"] = None   # stage 16: second HackRF
+        self.tie = None                                 # twodev.LiveTie
         if self._b1i_note:
             self.report(self._b1i_note)
         if self.cached:
@@ -1324,7 +1330,18 @@ class LiveReceiver:
                         f"{', '.join(po.sat_label(i) for i in sorted(self.cached))}")
 
     # ---- helpers -----------------------------------------------------------
+    def attach(self, partner: "LiveReceiver", sync: bool = False,
+               guess_s: float = 0.0) -> None:
+        """Stage 16: a second HackRF whose satellites join this receiver's position.
+        guess_s: start guess of t_B − t_A [s] (difference of the stream starts)."""
+        from . import twodev
+        self.partner = partner
+        partner.par.positioning = False
+        self.tie = twodev.LiveTie(sync=sync, guess_s=guess_s)
+
     def report(self, text: str) -> None:
+        if self.par.label:
+            text = f"{self.par.label}: {text}"
         line = f"{self.ring.end / self.fs:7.1f} s  {text}"
         self.messages.append(line)
         self._new.append(line)
@@ -1355,6 +1372,8 @@ class LiveReceiver:
             self._check_search(wait=True)
         if self.par.wait_for_search and self._peaks is not None:
             self._check_peaks(wait=True)
+        if self.partner is not None:
+            self.partner.step(max_blocks)
         blocks = self.source.fetch(max_blocks)
         for start, iq in blocks:
             t = time.time()
@@ -2822,6 +2841,40 @@ class LiveReceiver:
             return
         self.next_pos = self.ring.end + int(self.par.interval * self.fs)
         self._share_time()
+        chans, without = self._collect_channels()
+        if not self.par.positioning:            # stage 16: second HackRF
+            self.pos_channels = chans
+            return
+        if self.partner is not None:
+            chans = self._join(chans)
+        self._solve(chans, without)
+
+    def _join(self, chans: List[po.Channel]) -> List[po.Channel]:
+        """Stage 16: the satellites of the second HackRF, tied to this one's time."""
+        from . import twodev
+        other = [k for k in (self.partner.pos_channels or []) if k.prn not in
+                 {c.prn for c in chans}]
+        if not chans or not other:
+            return chans
+        s = min(k.sample[-1] for k in chans) - 0.25 * self.fs
+        if not self.tie.points and self.source.time_reliable \
+                and self.partner.source.time_reliable:
+            # start guess: the computer clock at the first sample of each stream
+            self.tie.guess = self.source.reference_time - self.partner.source.reference_time
+        corr = po.Corrections(ionosphere=self.par.ionosphere,
+                              troposphere=self.par.troposphere, iono_params=self.iono,
+                              isb=self.par.isb)
+        note = self.tie.update(chans, other, s, self.fs, self.partner.fs, corr,
+                               self.par.mask_deg)
+        if note:
+            self.report(note)
+        if not self.tie.ready:
+            return chans
+        return twodev.joint_channels(chans, other, self.tie.tie, self.fs, self.partner.fs)
+
+    def _collect_channels(self) -> Tuple[List[po.Channel], List[int]]:
+        """Channels with time mark and ephemeris for the position, and the
+        satellites still waiting for them."""
         chans = []
         without = []
         for lc in self.channels.values():
@@ -2855,11 +2908,14 @@ class LiveReceiver:
                 eph = lc.eph = dict(eph, prn=lc.prn)        # SBAS corrections need the PRN
             chans.append(po.Channel(lc.prn, eph, d["sample"], ok, lc.time_mark[0] - tr.k0,
                                     tow, d["f_carrier"], d["carrier_phase"], d["cn0"],
-                                    period_s))
+                                    period_s, device=1 if self.par.label else 0))
         if self.sbas is not None and (self.par.sbas_ranging or self.par.sbas_ranging_anyway) \
                 and len(chans) >= 4:
             chans = chans + self.sbas.ranging_channels(self._gps_time_of,
                                                        self.par.sbas_ranging_anyway)
+        return chans, without
+
+    def _solve(self, chans: List[po.Channel], without: List[int]) -> None:
         self.pos_channels = chans
         s = min(k.sample[-1] for k in chans) - 0.25 * self.fs if chans else 0.0
         need = self.par.estimator.bridge_sats if self.estimator.can_bridge(s) else 4
@@ -3018,7 +3074,14 @@ class LiveReceiver:
             "load": self.load(),
             "search_running": self._search is not None,
             "channels": [self._channel_state(lc, last)
-                         for _, lc in sorted(self.channels.items())],
+                         for _, lc in sorted(self.channels.items())]
+            + ([dict(self.partner._channel_state(lc, last), device=1)
+                for _, lc in sorted(self.partner.channels.items())]
+               if self.partner is not None else []),
+            "tie": None if self.tie is None or self.tie.tie is None else
+            dict(text=self.tie.tie.text(), ready=self.tie.ready,
+                 delta0_ms=self.tie.tie.delta0_s * 1e3, rate_ppm=self.tie.tie.rate_ppm,
+                 restarts=self.tie.restarts),
             "lost": dict(self.lost),
             "almanacs": self.almanac.systems(),
             "first_fix_s": self.first_fix_s,
@@ -3278,6 +3341,9 @@ class LiveReceiver:
             interval: float = 1.0, duration: Optional[float] = None) -> dict:
         """Runs until stopped, end of source or `duration` seconds of signal. Returns the last state."""
         stop = self._stop = stop or threading.Event()
+        if self.partner is not None:
+            self.partner._stop = stop
+            self.partner.source.start()
         self.source.start()
         next_cb = time.time() + interval
         try:
@@ -3296,6 +3362,12 @@ class LiveReceiver:
             self._adsb_stop.set()
             self.source.stop()
             self.source.wait(5.0)
+            if self.partner is not None:
+                p = self.partner
+                p.source.stop()
+                p.source.wait(5.0)
+                if p._ex is not None:
+                    _end_executor(p._ex)
             if self._ex is not None:
                 _end_executor(self._ex)
             if self.osnma is not None:

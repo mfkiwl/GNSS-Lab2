@@ -9,6 +9,11 @@ changes only by hundredths of a ppm within hours. Every position fix (GUI,
 search starts from it – checked against its detections (see
 acquisition.check_plausibility, offset_prior).
 
+Stage 16: every HackRF has its own crystal. With a serial number the value is
+kept per device ("devices": {serial: {...}}); the top-level value stays the one
+of runs without a serial number (one HackRF, the first one found), and is the
+fallback for a device not seen before.
+
 The file lies next to the ephemeris cache; the environment variable
 GNSSLAB_DRIFT_FILE replaces the path (tests).
 """
@@ -39,19 +44,39 @@ def is_synthetic(path: Optional[str]) -> bool:
     return bool(path) and os.path.isfile(os.path.expanduser(path) + ".json")
 
 
-def load(path: Optional[str] = None) -> Optional[dict]:
-    """{"drift_ppm", "time", "origin"} or None."""
+def _read(path: str) -> dict:
     try:
-        with open(path or default_path(), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _valid(d) -> bool:
+    try:
         float(d["drift_ppm"])
-        return d
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        return True
+    except (ValueError, KeyError, TypeError):
+        return False
 
 
-def store(ppm, origin: str, path: Optional[str] = None) -> bool:
-    """Remember the clock drift [ppm] of a position fix. Returns True if written."""
+def load(path: Optional[str] = None, serial: Optional[str] = None) -> Optional[dict]:
+    """{"drift_ppm", "time", "origin"} or None; with serial that of this HackRF
+    (stage 16), else – or if it has none yet – the top-level value."""
+    d = _read(path or default_path())
+    if serial:
+        dev = (d.get("devices") or {}).get(serial)
+        if _valid(dev):
+            return {**dev, "serial": serial}
+    if _valid(d):
+        return {k: v for k, v in d.items() if k != "devices"}
+    return None
+
+
+def store(ppm, origin: str, path: Optional[str] = None, serial: Optional[str] = None) -> bool:
+    """Remember the clock drift [ppm] of a position fix. Returns True if written.
+    serial (stage 16): the HackRF it belongs to; only its own entry changes."""
     if ppm is None:
         return False
     try:
@@ -61,11 +86,18 @@ def store(ppm, origin: str, path: Optional[str] = None) -> bool:
     if ppm != ppm or abs(ppm) > 100:                   # NaN or nonsense
         return False
     path = path or default_path()
-    old = load(path)
-    if old and old.get("origin") == origin and abs(float(old["drift_ppm"]) - ppm) < MIN_CHANGE_PPM:
+    full = _read(path)
+    old = (full.get("devices") or {}).get(serial) if serial else full
+    if _valid(old) and old.get("origin") == origin \
+            and abs(float(old["drift_ppm"]) - ppm) < MIN_CHANGE_PPM:
         return False
-    d = {"drift_ppm": ppm, "time": time.strftime("%Y-%m-%d %H:%M", time.localtime()),
-         "origin": origin}
+    entry = {"drift_ppm": ppm, "time": time.strftime("%Y-%m-%d %H:%M", time.localtime()),
+             "origin": origin}
+    if serial:
+        d = dict(full)
+        d["devices"] = {**(full.get("devices") or {}), serial: entry}
+    else:
+        d = {**entry, **({"devices": full["devices"]} if full.get("devices") else {})}
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = path + ".tmp"
@@ -77,14 +109,16 @@ def store(ppm, origin: str, path: Optional[str] = None) -> bool:
     return True
 
 
-def start_offset(path: Optional[str] = None) -> dict:
+def start_offset(path: Optional[str] = None, serial: Optional[str] = None) -> dict:
     """Start value of the frequency offset as keyword arguments for
     acquire/staged_search: offset_hz = −drift × f_L1, offset_prior = True."""
-    d = load(path)
+    d = load(path, serial)
     if not d:
         return {}
     ppm = float(d["drift_ppm"])
     text = f"the clock drift {ppm:+.3f} ppm of the position fix of {d.get('time', '?')}"
     if d.get("origin"):
         text += f" ({d['origin']})"
+    if d.get("serial"):
+        text += f", HackRF …{d['serial'][-8:]}"
     return {"offset_hz": -ppm * 1e-6 * F_L1, "offset_source": text, "offset_prior": True}

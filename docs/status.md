@@ -53,6 +53,7 @@ recordings work too.
 | Function | Tested with | Notes |
 |---|---|---|
 | Position (Kalman filter, carrier smoothing, Doppler velocity) | ✅ | L1 systems and B1I; L5 band 🧪 |
+| Two HackRFs, one position (stage 16) | ✅ / 🧪 | recordings and 10 min live with independent clocks (L2C + L1/E1); `--sync` (common clock) synthetic only; command line only |
 | Guard (jamming, spoofing, plausibility) | ✅ / 🧪 | real: CW lines, sample gaps, clock jumps; a real spoofing attack from the public FGI-SpoofRepo (TG_SFMC): double peaks alarm, C/N0 suspicious, the 70 m position shift itself not reported. Own spoofers only synthetic (from files, never transmitted) |
 | Space weather | ✅ | download of public indices, ΔTEC and ROTI from a 118 s recording |
 | Ephemeris cache, almanac and search prediction | ✅ | GPS, Galileo, BeiDou, GLONASS |
@@ -130,8 +131,13 @@ recordings work too.
 * **Other bands** (live from the start like the L5 band: reading process, gap
   detection by common code shift): Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
   band plans only, processing is a future stage.
-* **Second HackRF:** two bands at the same time, e.g. L1 and L5 for
-  ionosphere-free dual-frequency positions. Hardware on hand, not yet used.
+* **Second HackRF (stage 16):** two bands at the same time, one position; the
+  second stream is tied to the first by the signals (21 December 2026: recordings
+  1.2 m instead of 14 m; live 10 min with 9–11 satellites, error 9.8 m because of
+  weak satellites of the old antenna). Open: weighting of weak satellites of the
+  second HackRF, the ionosphere-free combination and a cross-band guard check
+  (same satellite on two bands), the user interface, `--sync` with a real clock
+  cable (only synthetic so far).
 * **Own ADS-B reception (wish list):** decode 1090 MHz with the HackRF as a
   local jamming/spoofing indicator next to the online aircraft data. All
   hardware is on hand: a second HackRF, a SAWbird+ ADS-B filter/LNA and a

@@ -1491,6 +1491,59 @@ def _nequick_coeff(navc, args, notes) -> Optional[dict]:
 
 
 
+def _second_options(p) -> None:
+    """Stage 16: a recording of a second HackRF made at the same time."""
+    p.add_argument("--second", metavar="FILE",
+                   help="stage 16: recording of a second HackRF made at the same time, "
+                        "in another band; both give one position")
+    p.add_argument("--second-system", default="gps", metavar="SYSTEM",
+                   help="signals of the second recording (as --system; default gps)")
+    p.add_argument("--second-fc", type=float, metavar="HZ",
+                   help="centre frequency of the second recording (default: that of its "
+                        "--second-system band)")
+    p.add_argument("--second-fs", type=float, metavar="HZ",
+                   help="sample rate of the second recording (default: as --fs)")
+    p.add_argument("--sync", action="store_true",
+                   help="the two HackRFs share one clock (CLKOUT → CLKIN): only a constant "
+                        "offset between them is estimated, no crystal difference")
+    p.add_argument("--second-offset", type=float, default=0.0, metavar="S",
+                   help="start of the second recording minus start of the first [s] "
+                        "(default 0: started together)")
+
+
+def _second_channels(args, chans, corr):
+    """Stage 16: channels of the second recording in the frame of the first,
+    and the tie between both (None without --second)."""
+    from . import position as po
+    from . import twodev
+    if not getattr(args, "second", None):
+        return chans, None, []
+    import copy
+    b = copy.copy(args)
+    b.file, b.system, b.tracks, b.acq, b.prn = args.second, args.second_system, None, None, None
+    from .bands import band_for_system
+    band = band_for_system(args.second_system)
+    b.fs = args.second_fs or band.fs_hz
+    b.fc = args.second_fc or band.fc_hz
+    print(f"\nSecond recording {args.second} ({args.second_system}, "
+          f"{b.fc / 1e6:.3f} MHz):")
+    tracks_b, navc_b, _src, _dt = _tracks_and_nav(b)
+    chans_b, notes_b = po.channels_from(tracks_b, navc_b)
+    fs_a = args.fs
+    fs_b = tracks_b[0].fs if tracks_b else b.fs
+    print(f"Satellites of the second recording: "
+          f"{', '.join(po.sat_label(k.prn) for k in chans_b) or 'none'}")
+    tie = twodev.estimate(chans, chans_b, fs_a, fs_b, sync=args.sync,
+                          delta0=args.second_offset, corr=corr, mask_deg=args.mask)
+    if tie is None:
+        sys.exit("The second recording could not be tied to the first: a joint position "
+                 f"needs at least {twodev.MIN_SATS} satellites at the same time, one of them "
+                 "from each recording.")
+    print("  " + tie.text())
+    return twodev.joint_channels(chans, chans_b, tie, fs_a, fs_b), tie, \
+        ["second recording: " + h for h in notes_b]
+
+
 def cmd_pos(args):
     from . import position as po
     tracks, navc, source, _dt = _tracks_and_nav(args)
@@ -1523,6 +1576,8 @@ def cmd_pos(args):
     if getattr(args, "sbas", False):
         corr, extra, more = _sbas_corrections(args, corr, tracks, chans)
         chans, notes = chans + extra, notes + more
+    chans, tie, more = _second_channels(args, chans, corr)
+    notes += more
     print(f"Satellites with time mark and ephemeris: "
           f"{', '.join(po.sat_label(k.prn) for k in chans) or 'none'}")
     for h in notes:
@@ -1793,12 +1848,31 @@ def _osnma_report(channels, args) -> None:
               f"is checked for consistency only, not for its signature")
 
 
-def _drift_start() -> dict:
+def _drift_start(serial: Optional[str] = None) -> dict:
     from . import drift
-    return drift.start_offset()
+    return drift.start_offset(serial=serial)
 
 
-def _store_drift(ppm, path: str, args, summary: Optional[dict] = None) -> None:
+def _two_device_report(rx, args, zz) -> None:
+    """Stage 16: the tie of the two HackRFs at the end of a live run; each keeps
+    its own crystal value (stored by serial number)."""
+    t = rx.tie.tie if rx.tie is not None else None
+    if t is None:
+        print("Second HackRF: not tied (never enough satellites at the same time)")
+        return
+    used = sum(1 for k in (rx.pos_channels or []) if getattr(k, "device", 0))
+    print("Second HackRF: " + t.text().split(": ", 1)[1]
+          + (f", {rx.tie.restarts} restarts" if rx.tie.restarts else "")
+          + f"; satellites in the last epoch: {used} of the second HackRF")
+    ppm = zz.get("clock_drift_ppm")
+    _store_drift(ppm, args.file or "live", args, zz, serial=args.serial or "")
+    if ppm is not None and not args.sync:
+        _store_drift(ppm + t.rate_ppm, args.second_file or "live", args, zz,
+                     serial=args.second_serial or "", what="second HackRF: ")
+
+
+def _store_drift(ppm, path: str, args, summary: Optional[dict] = None,
+                 serial: Optional[str] = None, what: str = "") -> None:
     """Remember the clock drift of this fix as start value for later searches
     (gnsslab.drift); not for synthetic recordings, not with --no-stored-drift and
     not from a fix with weak geometry (summary given and not position.drift_usable)."""
@@ -1812,15 +1886,104 @@ def _store_drift(ppm, path: str, args, summary: Optional[dict] = None) -> None:
         return
     if path != "live" and drift.is_synthetic(path):
         return
-    if drift.store(ppm, "live" if path == "live" else os.path.basename(path)):
-        print(f"  clock drift {ppm:+.3f} ppm stored as start value for later searches "
-              f"({drift.default_path()})")
+    if serial == "":                    # stage 16, replay without serial numbers
+        return
+    if drift.store(ppm, "live" if path == "live" else os.path.basename(path), serial=serial):
+        print(f"  {what}clock drift {ppm:+.3f} ppm stored as start value for later searches"
+              + (f" of HackRF …{serial[-8:]}" if serial else "")
+              + f" ({drift.default_path()})")
+
+
+def _live_serials(args) -> None:
+    """Stage 16: full serial numbers for --serial and --second-serial; with a second
+    HackRF and no --serial the first one is the other connected device."""
+    from . import hackrf
+    if args.file or not (args.serial or args.second_system):
+        return
+    found = hackrf.serials()
+    try:
+        if args.serial:
+            args.serial = hackrf.resolve_serial(args.serial, found)
+        if args.second_system:
+            if not args.second_serial:
+                sys.exit("--second-system needs --second-serial (which HackRF is the second "
+                         "one): " + ", ".join("…" + x[-8:] for x in found))
+            args.second_serial = hackrf.resolve_serial(args.second_serial, found)
+            if not args.serial:
+                rest = [x for x in found if x != args.second_serial]
+                if len(rest) != 1:
+                    sys.exit("give --serial for the first HackRF: "
+                             + ", ".join("…" + x[-8:] for x in rest))
+                args.serial = rest[0]
+            if args.serial == args.second_serial:
+                sys.exit("--serial and --second-serial name the same HackRF")
+    except ValueError as e:
+        sys.exit(str(e))
+
+
+def _second_band(system: str, fs: Optional[float] = None) -> tuple:
+    """(fs, fc, filter, systems) of the second HackRF's band (live)."""
+    from . import live
+    if system == "glonass":
+        from . import glonass as glo
+        return glo.FS_BAND, glo.F_CENTER, glo.FILTER_HZ, ("glonass",)
+    parts = _l5_band(system)
+    if parts:
+        if system in L2_BAND:
+            return fs or 4e6, _band_carrier(system), None, parts
+        f = fs or live.L5_LIVE_FS
+        return f, _band_carrier(system), live.L5_LIVE_FILTER if f <= 12e6 else 20e6, parts
+    if system in ("wide", "b1i"):
+        sys.exit("--second-system: the wideband split is not available for a second HackRF")
+    systems = {"both": ("gps", "galileo"), "all": ("gps", "galileo", "beidou")} \
+        .get(system, (system,))
+    return fs or 4e6, F_L1, None, systems
+
+
+def _second_receiver(args, lp, cache):
+    """Stage 16: the receiver of the second HackRF (it tracks and decodes; the
+    first one computes the joint position)."""
+    import dataclasses
+    from . import drift, hackrf, live
+    fs, fc, bw, systems = _second_band(args.second_system, args.second_fs)
+    if args.second_file:
+        _check_file(args.second_file)
+        src = live.FileSource(args.second_file, fs, args.format, speed=args.speed)
+        print(f"Second recording: {args.second_file} ({args.second_system}, "
+              f"{fc / 1e6:.3f} MHz, {fs / 1e6:g} MS/s)")
+    else:
+        par = hackrf.RecordParams(duration=None, fs=fs, fc=fc, bandwidth=bw,
+                                  lna=args.lna if args.second_lna is None else args.second_lna,
+                                  vga=args.vga if args.second_vga is None else args.second_vga,
+                                  amp=args.amp,
+                                  antenna_power=not args.second_no_antenna_power,
+                                  serial=args.second_serial)
+        try:
+            src = live.HackRFSource(par)
+        except (FileNotFoundError, ValueError) as e:
+            sys.exit(str(e))
+        print("Second HackRF (receive only): " + " ".join(src.command))
+    prior = None if args.no_stored_drift else \
+        (drift.start_offset(serial=args.second_serial) or None)
+    lpb = dataclasses.replace(
+        lp, fs=fs, systems=systems, guard=False, spaceweather=False, label="B",
+        positioning=False, offset_prior=prior, osnma=False, sbas=False, adsb=False,
+        satstatus_file=None, satstatus_online=False,
+        guard_params=dataclasses.replace(lp.guard_params),
+        estimator=dataclasses.replace(lp.estimator),
+        track=dataclasses.replace(lp.track))
+    rx_b = live.LiveReceiver(src, lpb, message=lambda t: print("  " + t))
+    return rx_b
 
 
 def cmd_live(args):
     import threading
     from . import hackrf, live
     from . import position as po
+    _live_serials(args)
+    if args.second_system and args.file and not args.second_file:
+        sys.exit("--second-system with --file needs --second-file (the recording of the "
+                 "second HackRF)")
     cache = None if args.no_cache else (args.cache or live.default_cache_path())
     if args.wide:
         from . import wideband
@@ -1859,7 +2022,8 @@ def cmd_live(args):
         wide = dict(fs=wideband.WIDE_FS, fc=wideband.WIDE_FC, bandwidth=wideband.WIDE_BW) \
             if args.wide else glo_band or dict(fs=args.fs, fc=args.fc)
         par = hackrf.RecordParams(duration=None, lna=args.lna, vga=args.vga, amp=args.amp,
-                                  antenna_power=not args.no_antenna_power, **wide)
+                                  antenna_power=not args.no_antenna_power,
+                                  serial=args.serial, **wide)
         try:
             source = live.HackRFSource(par, capture=args.capture)
         except (FileNotFoundError, ValueError) as e:
@@ -1888,7 +2052,8 @@ def cmd_live(args):
                          spaceweather_dir=args.spaceweather_dir,
                          estimator=_estimator_params(args, _centre_offset(args)),
                          systems=systems, d2=not args.no_d2,
-                         offset_prior=None if args.no_stored_drift else (_drift_start() or None),
+                         offset_prior=None if args.no_stored_drift else
+                         (_drift_start(args.serial) or None),
                          osnma=not args.no_osnma, osnma_dir=args.osnma_dir,
                          osnma_log=args.osnma_log,
                          predict=not args.no_predict,
@@ -1913,6 +2078,12 @@ def cmd_live(args):
     print("Ephemeris cache: " + (cache or "off"))
     print("Ctrl+C stops.\n")
     rx = live.LiveReceiver(source, lp, message=lambda t: print("  " + t))
+    if args.second_system:
+        rx_b = _second_receiver(args, lp, cache)
+        rx.attach(rx_b, sync=args.sync)
+        print("Two HackRFs: one position from both"
+              + (" (common clock, --sync)" if args.sync else
+                 " (each with its own clock, tied by the signals)"))
     stop = threading.Event()
     try:
         z = rx.run(stop, lambda z: None if z.get("finished") else print(_live_line(z)),
@@ -1959,7 +2130,11 @@ def cmd_live(args):
     if not zz:
         print("No position determined. " + (z["note"] or ""))
         return
-    _store_drift(zz.get("clock_drift_ppm"), args.file or "live", args, zz)
+    if rx.partner is None:
+        _store_drift(zz.get("clock_drift_ppm"), args.file or "live", args, zz,
+                     serial=args.serial)
+    else:
+        _two_device_report(rx, args, zz)
     sp = zz["spread_m"]
     print(f"First position after {z['first_fix_s']:.1f} s, {len(rx.solutions)} solutions "
           f"({_solver_text(args)})")
@@ -2746,6 +2921,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", default="int8", help="sample format of the file (default int8)")
     _hackrf_options(p)
     p.add_argument("--capture", metavar="BIN", help="also write the raw data to a file")
+    p.add_argument("--serial", metavar="DIGITS",
+                   help="which HackRF (its serial number, or the end of it; default: the first "
+                        "one found)")
+    p.add_argument("--second-system", metavar="SYSTEM",
+                   help="stage 16: a second HackRF receives these signals at the same time "
+                        "(as --system, another band); needs --second-serial (or "
+                        "--second-file for a replay)")
+    p.add_argument("--second-serial", metavar="DIGITS",
+                   help="serial number (or its end) of the second HackRF")
+    p.add_argument("--second-lna", type=int, default=None,
+                   help="LNA gain of the second HackRF (default: as --lna)")
+    p.add_argument("--second-vga", type=int, default=None,
+                   help="VGA gain of the second HackRF (default: as --vga)")
+    p.add_argument("--second-no-antenna-power", action="store_true",
+                   help="switch off the bias tee of the second HackRF")
+    p.add_argument("--second-file", metavar="FILE",
+                   help="replay: recording of the second HackRF made together with --file")
+    p.add_argument("--second-fs", type=_number, default=None,
+                   help="replay: sample rate of --second-file (default: that of the band)")
+    p.add_argument("--sync", action="store_true",
+                   help="the two HackRFs share one clock (CLKOUT → CLKIN): only a constant "
+                        "offset between their streams is estimated")
     p.add_argument("--duration", type=float, default=None, help="stop after this many seconds")
     p.add_argument("--interval", type=float, default=1.0, help="position every … s (default 1)")
     p.add_argument("--mask", type=float, default=5.0, help="elevation mask [°] (default 5)")
@@ -2997,6 +3194,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="use the SBAS satellites as additional ranging sources (with --sbas)")
     p.add_argument("--sbas-ranging-anyway", action="store_true",
                    help="… also when they send URA 15 (no ranging offered; experiment)")
+    _second_options(p)
     _estimator_options(p)
     _spaceweather_options(p)
     p.set_defaults(func=cmd_pos)
