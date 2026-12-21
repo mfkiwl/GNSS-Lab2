@@ -13,7 +13,7 @@ Precise Point Positioning (PPP).
 | 4 | HAS messages: Reed-Solomon RS(255,32) from the pages of several satellites; message type 1 (mask, orbit, clock, biases) | done (checked against the ICD example) |
 | 5 | Command line `gnsslab has` | done |
 | 6 | Real signals: recording with the SPK6618H | done (21 December 2026): 6 satellites, every page valid, HAS messages decoded |
-| 7 | Live operation with its own reading process (HAS for the first HackRF's position) | done: live run 21 December 2026, 10 min, nothing dropped. User interface open |
+| 7 | Live operation with its own reading process (HAS for the first HackRF's position), user interface | done: live run 21 December 2026, 10 min, nothing dropped; GUI checked by replay |
 | 8 | Applying the corrections in a position (orbit, clock, code biases) | done; real check 21 December 2026 with two HackRFs (E6 + L1/E1 at the same time), see below |
 
 Synthetic test signals are only ever written to files, never transmitted.
@@ -304,10 +304,18 @@ of HAS. The end of the run now reports the E6 receiver ("Second HackRF:
 Galileo E6, HAS – … messages, applied to … measurements") instead of "not
 tied", which belongs to two HackRFs that both measure.
 
+**User interface.** Tab *Live*, row of the second HackRF: the systems list
+ends with "E6 band: Galileo HAS corrections" (only there; the step tabs keep
+their list). The E6 channels show as "E15 E6 (B)"; a satellite whose position
+uses HAS shows "HAS" in the OSNMA/EGNOS column ("OSNMA + HAS" for Galileo, tip
+with the explanation); the text below the table has a line "HAS (E6): …
+messages, … clocks, … orbits · corrected: …". Checked by replaying the two
+recordings of 21 December in the GUI: after the first position all seven
+satellites of the position were marked, E14 (out of service) not.
+
 ## Not yet
 
 - **The gain of HAS.** It needs a free sky, more satellites and a surveyed
   reference point; indoors at the window the code noise hides it.
-- **HAS in the user interface.**
 - **The L1 spectrum line at −800 to −845 kHz** seen with the second HackRF on E6.
 - **E6 position** from the page starts and the ephemeris cache.

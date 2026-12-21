@@ -276,19 +276,21 @@ STEP_SYSTEMS = (("GPS", ("gps",)), ("Galileo", ("galileo",)),
                 ("E5b band: Galileo E5b", ("e5b",)), ("E5b band: BeiDou B2b", ("b2b",)),
                 # stage 15: 1227.60 MHz (own recording)
                 ("L2 band: GPS L2C", ("l2c",)))
+# the second HackRF (stage 16) may also receive E6 for the HAS corrections (stage 17)
+SECOND_SYSTEMS = STEP_SYSTEMS + (("E6 band: Galileo HAS corrections", ("e6",)),)
 SYSTEM_NAMES = {"gps": "GPS", "galileo": "Galileo", "beidou": "BeiDou", "glonass": "GLONASS",
                 "l5": "GPS L5", "e5a": "Galileo E5a", "b2a": "BeiDou B2a",
                 "e5b": "Galileo E5b", "b2b": "BeiDou B2b", "b1i": "BeiDou B1I",
-                "l2c": "GPS L2C"}
+                "l2c": "GPS L2C", "e6": "Galileo E6"}
 PERIOD_MS = {"gps": 1, "galileo": 4, "beidou": 10, "glonass": 1,
              "l5": 1, "e5a": 1, "b2a": 1, "e5b": 1, "b2b": 1,
-             "l2c": 1}           # code period (L2C: tracking step)
+             "l2c": 1, "e6": 1}  # code period (L2C: tracking step)
 MIN_ACQ_MS = {"gps": 1, "galileo": 40, "beidou": 80, "glonass": 1,
               "l5": 10, "e5a": 10, "b2a": 20, "e5b": 10, "b2b": 20,
               "l2c": 100}        # shortest search
 PRN_RANGE = {"gps": (1, 32), "galileo": (1, 36), "beidou": (19, 58), "glonass": (1, 14),
              "l5": (1, 32), "e5a": (1, 36), "b2a": (19, 58), "b1i": (1, 63),
-             "e5b": (1, 36), "b2b": (19, 58), "l2c": (1, 32)}
+             "e5b": (1, 36), "b2b": (19, 58), "l2c": (1, 32), "e6": (1, 36)}
 
 
 def _band_setup(systems: tuple) -> tuple:
@@ -297,6 +299,9 @@ def _band_setup(systems: tuple) -> tuple:
     if systems == ("glonass",):
         from . import glonass as glo
         return glo.FS_BAND, glo.F_CENTER, glo.FILTER_HZ
+    if systems == ("e6",):                    # stage 17: HAS pages need no precise ranging
+        from . import e6
+        return e6.FS_LIVE, e6.F_E6, e6.FILTER_LIVE
     if systems[0] in OWN_BANDS:
         if systems[0] in L2_BAND:
             return 4e6, live.CARRIER[systems[0]], None
@@ -2400,6 +2405,12 @@ def _live_text(z: dict) -> str:
     o = z.get("osnma")
     if o and o.get("transmitting"):
         lines.append(f"OSNMA: {o['summary']}")
+    h = z.get("has")
+    if h is not None:                          # stage 17: E6 on the second HackRF
+        lines.append(f"HAS (E6): {h['messages']} messages, {h['clocks']} clocks, "
+                     f"{h['orbits']} orbits"
+                     + (f" · corrected: {', '.join(h['corrected'])}" if h["corrected"]
+                        else " · not yet applied"))
     b = z.get("sbas")
     if b is not None:
         sats = ", ".join(f"S{c['prn']} {c['status']}"
@@ -2497,6 +2508,8 @@ class LiveTab(QtWidgets.QWidget):
                             "authentication must not be used"),
         "EGNOS": ("green", "EGNOS fast correction (and long-term correction if its IODE "
                            "matches) applied to this GPS satellite"),
+        "HAS": ("green", "Galileo HAS (stage 17, received by the second HackRF on E6): orbit, "
+                         "clock and code bias corrections applied to this satellite"),
         "D2 Δt": ("green", "BeiDou D2 (beta, checked with one real recording): the equivalent "
                            "clock correction Δt of the GEOs is applied to this B1I satellite"),
     }
@@ -2603,7 +2616,7 @@ class LiveTab(QtWidgets.QWidget):
             "signals (start offset and crystal difference), no cable needed. The guard "
             "compares a GPS satellite received on both bands.")
         self.second_systems = QtWidgets.QComboBox()
-        self.second_systems.addItems([n for n, _ in self.SYSTEMS])
+        self.second_systems.addItems([n for n, _ in SECOND_SYSTEMS])
         self.second_systems.setCurrentIndex(int(settings.value("live/second_systems", 2)))
         self.second_systems.setSizeAdjustPolicy(
             QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -2808,7 +2821,7 @@ class LiveTab(QtWidgets.QWidget):
         or None)."""
         import dataclasses
         from . import drift
-        chosen = tuple(self.SYSTEMS[self.second_systems.currentIndex()][1])
+        chosen = tuple(SECOND_SYSTEMS[self.second_systems.currentIndex()][1])
         fs, fc, bw = _band_setup(chosen)
         first = None
         serial = None
@@ -2990,7 +3003,7 @@ class LiveTab(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "Second HackRF: switch off "
                                           "wideband (B1I) – the split runs with one HackRF only.")
             return
-        if second and tuple(self.SYSTEMS[self.second_systems.currentIndex()][1]) == \
+        if second and tuple(SECOND_SYSTEMS[self.second_systems.currentIndex()][1]) == \
                 tuple(self.SYSTEMS[self.systems.currentIndex()][1]):
             QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "Second HackRF: choose another "
                                           "band or other systems than for the first one.")
@@ -3215,10 +3228,10 @@ class LiveTab(QtWidgets.QWidget):
                     it.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
                 if k["used"]:
                     it.setForeground(QtGui.QColor(_color("green")))
-                if j == 7 and w in self.OSNMA_TIPS:                     # OSNMA/EGNOS column
-                    color, tip = self.OSNMA_TIPS[w]
-                    it.setForeground(QtGui.QColor(_color(color)))
-                    it.setToolTip(tip)
+                parts = [p for p in w.split(" + ") if p in self.OSNMA_TIPS] if j == 7 else []
+                if parts:                                  # OSNMA/EGNOS/HAS column
+                    it.setForeground(QtGui.QColor(_color(self.OSNMA_TIPS[parts[0]][0])))
+                    it.setToolTip("\n".join(self.OSNMA_TIPS[p][1] for p in parts))
                 self.table.setItem(i, j, it)
 
         self.text.setText(_live_text(z))
@@ -3639,7 +3652,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<p>GNSS software receiver (GPS L1 C/A, Galileo E1, BeiDou B1C/B1I, EGNOS, "
             "GLONASS L1OF, the L5 band: GPS L5, Galileo E5a, BeiDou B2a, the E5b "
             "band: Galileo E5b, BeiDou B2b, GPS L2C, and Galileo E6 with the HAS "
-            "corrections – command line so far) for IQ "
+            "corrections from a second HackRF) for IQ "
             "recordings of the HackRF One – a "
             "learning project: satellite search, tracking, navigation message, "
             "position, live operation, jamming/spoofing guard, OSNMA, space weather, "

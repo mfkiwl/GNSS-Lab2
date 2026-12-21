@@ -153,6 +153,11 @@ def _health_text(eph: dict) -> str:
     return f"health {eph.get('health')}"
 
 
+def _joined(*labels) -> Optional[str]:
+    """Labels of the correction column, e.g. 'authenticated + HAS'."""
+    return " + ".join(w for w in labels if w) or None
+
+
 def sat_text(i: int) -> str:
     """Satellite name in messages: 'PRN 5' for GPS, 'E11' for Galileo, 'C30'/'C30i' for BeiDou."""
     return po.sat_label(i) if po.system_of(i) in ("galileo", "beidou", "b1i", "glonass") \
@@ -3105,10 +3110,36 @@ class LiveReceiver:
             "used": bool(last and lc.prn in last.sats),
             "residual": last.residuals.get(lc.prn) if last else None,
             "since_s": (self.ring.end - lc.begin) / self.fs,
-            "osnma": self.osnma.label(lc.prn - po.GAL_ID)
-            if lc.galileo and self.osnma is not None else
-            self._d2_label(lc) if lc.b1i else self._sbas_label(lc),
+            "osnma": _joined(self.osnma.label(lc.prn - po.GAL_ID)
+                             if lc.galileo and self.osnma is not None else
+                             self._d2_label(lc) if lc.b1i else self._sbas_label(lc),
+                             self._has_label(lc)),
         }
+
+    def _has_state(self) -> Optional[dict]:
+        """Stage 17: HAS of the E6 receiver (this one or the partner) for the display."""
+        rx = self if self.has_corr is not None else self.partner
+        hc = getattr(rx, "has_corr", None)
+        if hc is None:
+            return None
+        return {"messages": len(rx.has_col.messages), "clocks": len(hc.clock),
+                "orbits": len(hc.orbit),
+                "corrected": [po.sat_label(lc.sid) for lc in self.channels.values()
+                              if self._has_label(lc)]}
+
+    def _has_label(self, lc: LiveChannel) -> str:
+        """Stage 17: "HAS" when the HAS corrections of the E6 HackRF apply to this
+        GPS L1 C/A or Galileo E1 satellite now."""
+        hc = self.has_corr if self.has_corr is not None else \
+            getattr(self.partner, "has_corr", None)
+        if hc is None or not hc.clock or lc.eph is None or not (lc.gps or lc.galileo):
+            return ""
+        t = self._gps_time_of(self.ring.end)
+        if t is None:
+            return ""
+        system = "gps" if lc.gps else "galileo"
+        iod = lc.eph.get("iode") if lc.gps else lc.eph.get("iodnav")
+        return "HAS" if hc.for_sat(system, lc.tracker.prn, iod, t, count=False) else ""
 
     def _d2_label(self, lc: LiveChannel) -> Optional[str]:
         """B1I satellite with a usable D2 equivalent clock correction Δt (beta)."""
@@ -3160,6 +3191,7 @@ class LiveReceiver:
             "sbas": None if self.sbas is None else
             self.sbas.state(self._gps_time_of(self.ring.end)),
             "aircraft": self._adsb_state,
+            "has": self._has_state(),
             "satstatus": self._sat_info,
             "d2": dict(self.d2.state(), applied=self.par.d2)
             if self.d2.geos or self.d2.grid else None,

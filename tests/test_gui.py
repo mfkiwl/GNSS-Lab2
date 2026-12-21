@@ -784,6 +784,12 @@ def test_gui_live_second_hackrf(app, tmp_path):
         SatSignal(prn=9, doppler=-800, code_phase=2000, cn0=46)]), 1.5)
     assert gui._band_setup(("gps", "galileo"))[:2] == (4e6, 1575.42e6)
     assert gui._band_setup(("l2c",))[:2] == (4e6, 1227.6e6)
+    # stage 17: E6 only for the second HackRF (HAS corrections), at 6 MS/s
+    assert gui.SECOND_SYSTEMS[-1][1] == ("e6",) and ("e6",) not in dict(gui.STEP_SYSTEMS).values()
+    assert gui._band_setup(("e6",)) == (6e6, 1278.75e6, 5e6)
+    from gnsslab import live
+    assert live._joined("authenticated", "HAS") == "authenticated + HAS"
+    assert live._joined("", "") is None
     w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
     w.file.setText(a)
     w.file_changed()
