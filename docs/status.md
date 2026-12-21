@@ -38,7 +38,7 @@ written to files, never transmitted.
 | e5b (1207.14 MHz, 10/20 MS/s) | Galileo E5b (I/NAV) | ✅ | 🧪 | ✅ | 🧪 | own recording at a window (19 Dec 2026, SPK6618H): 5 satellites, 30–40 dB-Hz, 4 ephemerides; position with 4 B2b, residuals 0.5 m. Live with the HackRF (10 min): 4 E5b and 3 B2b, 502 positions, no gap, first position after 98 s |
 | e5b | BeiDou B2b (B-CNAV3) | ✅ | 🧪 | ✅ | 🧪 | same recording: 5 satellites, 32–44 dB-Hz, 4 ephemerides; below 35 dB-Hz many frames are lost |
 | e5b | BeiDou B2I | – | – | – | – | band plan only |
-| l2 (1227.60 MHz, 4 MS/s) | GPS L2C (CNAV) | ✅ (partly) | 🧪 | ✅ (partly) | 🧪 | own recording at a window (20 Dec 2026, SPK6618H): 3 satellites, 26–35 dB-Hz, all messages and ephemerides, ranges within 3 m. Live with the HackRF (10 min): 4 satellites, 128 positions, PDOP 7, error about 23 m. Synthetic: 6 satellites, position within a few metres, a cut of 5.5 ms bridged in 1 s (stage 15) |
+| l2 (1227.60 MHz, 4 MS/s) | GPS L2C (CNAV) | ✅ (partly) | 🧪 | ✅ (partly) | 🧪 | own recording at a window (20 Dec 2026, SPK6618H): 3 satellites, 26–35 dB-Hz, all messages and ephemerides, ranges within 3 m. Live with the HackRF (10 min, 20 Dec): 4 satellites, 128 positions, PDOP 7, error about 23 m; second run (21 Dec): 7 satellites, PDOP 2.8, 544 positions from 56 s, 8.5 m horizontally (median) against the L5 band. Synthetic: 6 satellites, position within a few metres, a cut of 5.5 ms bridged in 1 s (stage 15) |
 | g2 (1245.78 MHz) | GLONASS L2OF | – | – | – | – | band plan only |
 | b3 (1268.52 MHz) | BeiDou B3I | – | – | – | – | band plan only |
 | e6 (1278.75 MHz) | Galileo E6 (HAS) | – | – | – | – | band plan only |
@@ -96,8 +96,8 @@ recordings work too.
   (stage 7, "Where the gaps come from"). The cause is open (the gaps of the
   L5 live runs had another one, see above); check every 20-MS/s recording with `gnsslab gaps`.
 * **Gap search in more bands:** on L1 only GPS takes part (Galileo E1 and
-  BeiDou B1C would help when few GPS satellites are visible); new bands
-  (L2C, G2, B3I, E6) get it with their stage. B2b shows a gap, but not its whole
+  BeiDou B1C would help when few GPS satellites are visible); L2C has it (stage 15); new bands
+  (G2, B3I, E6) get it with their stage. B2b shows a gap, but not its whole
   milliseconds; those come from the E5b pilot.
 * **GLONASS:** a position from real signals needs a fourth visible
   satellite (recording outdoors). Live in real time with 8 or more channels
@@ -114,9 +114,12 @@ recordings work too.
 * **L5 band:** GPS L5, E5a and B2a are followed on their pilots like E5b (20 December
   2026, checked with the recording and live for 10 minutes).
 * **GPS L2C (stage 15):** recording and 10-min live run with real signals done
-  (20 December 2026). Open: a position with good geometry; a real data gap live;
-  the fixes for the false "Doppler/orbit" alarm and for the note about a satellite
-  below the elevation mask have not run live yet.
+  (20 December 2026); second live run with 7 satellites and PDOP 2.8 (21 December
+  2026): 8.5 m horizontally (median) against the L5 band, no gaps. Open: a real
+  data gap live; the note about a satellite below the elevation mask has not
+  appeared live yet (always 6 or more satellites); one "Doppler/orbit" finding of
+  10 s (spread 50 Hz) without a slipping satellite, cause unknown. The message now
+  names the satellite furthest off, so the next one can be traced (not yet live).
 * **E5b band (stage 14):** recording and 10-min live run with real signals done
   (19 December 2026). First position now after 27 s (L5 band: 58 s).
   Weak B2b satellites (34 dB-Hz) now give nearly every
@@ -125,7 +128,7 @@ recordings work too.
   satellites of 29–36 dB-Hz were held for 9 minutes. Open:
   the B2b loop loses the weakest ones.
 * **Other bands** (live from the start like the L5 band: reading process, gap
-  detection by common code shift): GPS L2C, Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
+  detection by common code shift): Galileo E6, BeiDou B2I/B3I, GLONASS G2 –
   band plans only, processing is a future stage.
 * **Second HackRF:** two bands at the same time, e.g. L1 and L5 for
   ionosphere-free dual-frequency positions. Hardware on hand, not yet used.

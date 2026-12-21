@@ -122,10 +122,20 @@ is left out of this check (in the recording: the three satellites in lock 2 Hz a
 G30 typically 50 Hz), and a finding that is not confirmed for 60 s is lowered. Tested
 with synthetic data and with the carriers of the recording, not yet live.
 
+**Second live run (21 December 2026, 11:15, 10 min).** Seven satellites (G10, G12, G13,
+G15, G20, G23, G25; G20 lost after 514 s), PDOP 2.8 (4.1 with six), first position after
+56 s, 544 positions, no gaps, compute load 42 %. Against the position of the L5 band:
+8.5 m horizontally (median, 95 % below 25 m, at most 30 m), about 7 m higher.
+At 316 s "Doppler/orbit" reported a spread of 50 Hz (crystal offset +0.50 ppm instead of
++0.34 ppm) for 10 s, during a satellite search and without any satellite losing lock.
+The message did not say which satellite was off, so the cause is unknown. It now names
+the satellite furthest from the common crystal offset, how far the others are, and which
+ones were left out as unsteady (not yet live). The note "only n of 4 satellites usable"
+did not appear: there were always six or more.
+
 ## Limits
 
-- Not yet seen with real signals: a data gap in live operation, and a position with
-  good geometry.
+- Not yet seen with real signals: a data gap in live operation.
 - No joint position of L1 and L2C (one HackRF receives one band at a time), and
   therefore no ionosphere-free combination.
 - L2P(Y) and the M code on the same carrier are not civil signals and not used.

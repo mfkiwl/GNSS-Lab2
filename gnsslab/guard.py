@@ -242,6 +242,24 @@ def _level(value: float, limits: Sequence[float]) -> int:
     return 2 if value >= limits[1] else 1 if value >= limits[0] else 0
 
 
+def doppler_detail(dk: dict) -> str:
+    """Who drives a Doppler finding: the satellite furthest from the common
+    crystal offset, how far the others are, and which ones were left out as
+    unsteady. L2C live run 21 December 2026: a 10-s finding (spread 50 Hz)
+    could not be traced afterwards, because the message named no satellite."""
+    from . import position as po
+    d = {p: w["difference_hz"] for p, w in dk["satellites"].items()}
+    mid = float(np.median(list(d.values())))
+    dev = {p: v - mid for p, v in d.items()}
+    worst = max(dev, key=lambda p: abs(dev[p]))
+    rest = max((abs(v) for p, v in dev.items() if p != worst), default=0.0)
+    text = (f"; furthest {po.sat_label(worst)} {dev[worst]:+.0f} Hz, "
+            f"the other {len(dev) - 1} within ±{rest:.0f} Hz")
+    if dk.get("unsteady"):
+        text += f"; left out as unsteady: {', '.join(po.sat_label(p) for p in dk['unsteady'])}"
+    return text
+
+
 def _slope(t: np.ndarray, y: np.ndarray) -> np.ndarray:
     """Median of all pairwise slopes of the columns of y (Theil–Sen): single
     outliers do not count."""
@@ -820,8 +838,11 @@ class Guard:
             dk = po.doppler_check(channels, sol)
             if dk is not None and len(dk["satellites"]) >= 4:
                 s = dk["spread_hz"]
-                self._set(t, "doppler", _level(s, self.par.doppler_hz),
-                          f"spread {s:.0f} Hz around the crystal offset {dk['crystal_ppm']:+.2f} ppm")
+                st = _level(s, self.par.doppler_hz)
+                text = f"spread {s:.0f} Hz around the crystal offset {dk['crystal_ppm']:+.2f} ppm"
+                if st:
+                    text += doppler_detail(dk)
+                self._set(t, "doppler", st, text)
         # time versus computer clock
         if gps_expected is not None:
             d = (sol.t_gps - gps_expected + 302400.0) % 604800.0 - 302400.0

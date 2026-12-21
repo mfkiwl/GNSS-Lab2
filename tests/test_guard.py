@@ -269,6 +269,20 @@ def test_doppler_check_skips_a_slipping_satellite():
     assert z["unsteady"] == [] and z["spread_hz"] > 80
 
 
+def test_doppler_finding_names_the_satellite():
+    """L2C live run 21 December 2026: a Doppler finding must say which satellite
+    is off, or it cannot be traced afterwards."""
+    sats = {1312: -530.0, 1313: -528.0, 1315: -533.0, 1320: -420.0, 1325: -531.0}
+    dk = {"satellites": {p: {"difference_hz": v} for p, v in sats.items()},
+          "spread_hz": 44.0, "crystal_ppm": 0.34, "unsteady": [1310]}
+    text = gd.doppler_detail(dk)
+    assert "furthest G20 L2C +110 Hz" in text
+    assert "the other 4 within ±3 Hz" in text
+    assert "left out as unsteady: G10 L2C" in text
+    del dk["unsteady"]
+    assert "unsteady" not in gd.doppler_detail(dk)
+
+
 def test_osnma_check():
     """Wrong tags make the guard suspicious, many of them or a wrong key: alarm."""
     g = gd.Guard(2e6)
