@@ -999,8 +999,21 @@ def doppler_check(channels: Sequence[Channel], solution: Solution,
                          "difference_hz": (measured - float(orbit)) * F_L1 / f_sig}
     if len(values) < 2:
         return None
+    # stage 16: the second HackRF's carriers are in the first one's frame only as
+    # well as the tie knows the crystal difference – each device its own median
+    dev = {k.prn: getattr(k, "device", 0) for k in channels}
+    groups: Dict[int, list] = {}
+    for p in values:
+        groups.setdefault(dev.get(p, 0), []).append(p)
+    ref = groups.get(0) or next(iter(groups.values()))
+    crystal = float(np.median([values[p]["difference_hz"] for p in ref]))
+    for d, ps in groups.items():
+        m = float(np.median([values[p]["difference_hz"] for p in ps])) if len(ps) >= 2 \
+            and d else crystal
+        for p in ps:
+            values[p]["difference_hz"] -= m - crystal
     diff = np.array([w["difference_hz"] for w in values.values()])
-    return {"satellites": values, "crystal_ppm": float(-np.median(diff) / F_L1 * 1e6),
+    return {"satellites": values, "crystal_ppm": float(-crystal / F_L1 * 1e6),
             "spread_hz": float(diff.std()), "unsteady": unsteady}
 
 

@@ -281,6 +281,30 @@ only G26, G27 and G31 on both bands, plus E30 and E34 on B; PDOP 10–11, 20 epo
 dropped for weak geometry (6–7 satellites against 6 unknowns). No finding of the
 check – but the live log only shows changes, so it could not tell whether the
 check ran at all. Since then a live run ends with a list of all checks and how
-often each was evaluated (also in `--json`). Still to do: a live run in the
-daytime that shows the check evaluated.
+often each was evaluated (also in `--json`). Replaying the 16:18 capture through
+the live path then showed the check evaluated 62 times – but with the range only:
+live, only about 0.25 s of tracking lie beyond an epoch, and the range rate needs
+±0.5 s. Both bands are now compared at the same moment 0.55 s before the end of
+the data (replay of 300 s: 244 evaluations, range within 3 m, range rate within
+0.6 m/s). Still to do: a live run in the daytime.
+
+## Doppler finding when the tie forms
+
+Three times on 21 December 2026 the guard reported "Doppler/orbit suspicious" for
+10–20 s, each time just when the satellites of the second HackRF first entered the
+joint position: live at 57 s (G18 L2C +132 Hz) and at 106 s (G27 L2C +114 Hz), and
+once in a replay (G16 L1 +112 Hz). The carriers themselves were fine (all L2C
+satellites of the capture at −413 Hz, the crystal error, within 3 Hz).
+
+The cause: when the tie has just formed (five epochs), its crystal difference can
+still be off by some hundredths of a ppm, so B's carriers are off as a group by
+tens of hertz. The velocity solution had one clock drift for all satellites and
+put that into the receiver velocity (7.9 m/s for a fixed antenna in the 18:01
+run). The Doppler check then predicted every satellite with that velocity; at the
+window nearly all satellites stand in one direction, so the one in another
+direction stood out. Now the velocity solution gives the second HackRF's
+satellites a drift of their own (with at least two of them and two others; else
+it leaves them out), and the Doppler check takes the crystal per device. Replay of
+300 s afterwards: no finding, velocity 0.1–1.3 m/s at the start, 0.2 m/s on average.
+Not yet seen live.
 

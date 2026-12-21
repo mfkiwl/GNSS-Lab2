@@ -161,11 +161,20 @@ def _rate_row(eph: dict, g: po.SatModel, f_hz: float, corr: po.Corrections):
 
 def solve_velocity(sol: po.Solution, ephs: Dict[int, dict], meas: Dict[int, float],
                    rates: Dict[int, float], corr: Optional[po.Corrections] = None,
-                   max_residual: float = 5.0) -> Optional[Tuple[np.ndarray, float, Dict[int, float]]]:
+                   max_residual: float = 5.0, device: Sequence[int] = ()
+                   ) -> Optional[Tuple[np.ndarray, float, Dict[int, float]]]:
     """Receiver velocity and clock drift from Dopplers at a known position.
 
     meas: {PRN: satellite time} of the epoch, rates: {PRN: carrier frequency
     [Hz]}. Returns (velocity ECEF [m/s], drift × c [m/s], residuals [m/s]).
+
+    device (stage 16): satellites of the second HackRF. Their carriers are in the
+    frame of the first only as well as the tie knows the crystal difference –
+    right after the tie has formed (five epochs) that can be 20 m/s off, which a
+    single drift would put into the velocity (live 21 Dec 2026: 7.9 m/s of a
+    fixed antenna, and a Doppler finding against the one satellite in another
+    direction). They get a drift of their own with ≥ 2 of them and ≥ 2 others,
+    else they are left out.
     """
     corr = corr or po.Corrections()
     iono = corr.iono_params or nav.EXAMPLE_IONO_UTC
@@ -177,14 +186,23 @@ def solve_velocity(sol: po.Solution, ephs: Dict[int, dict], meas: Dict[int, floa
         g = po.sat_model(ephs[prn], meas[prn], sol.ecef, corr, iono, lla)
         z, u, _ = _rate_row(ephs[prn], g, rates[prn], corr)
         rows[prn] = (z, u)
+    dev = set(device)
     while len(rows) >= 4:
         prns = list(rows)
-        h = np.array([[*(-rows[p][1]), 1.0] for p in prns])
+        n_dev = sum(p in dev for p in prns)
+        if 0 < n_dev and (n_dev < 2 or len(prns) - n_dev < 2 or len(prns) < 6):
+            for p in [p for p in prns if p in dev]:      # too few for their own drift
+                del rows[p]
+            dev = set()
+            continue
+        extra = n_dev > 0
+        h = np.array([[*(-rows[p][1]), 1.0] + ([1.0 if p in dev else 0.0] if extra else [])
+                      for p in prns])
         z = np.array([rows[p][0] for p in prns])
         x, *_ = np.linalg.lstsq(h, z, rcond=None)
         res = z - h @ x
         worst = int(np.argmax(np.abs(res)))
-        if abs(res[worst]) > max_residual and len(rows) > 4:
+        if abs(res[worst]) > max_residual and len(rows) > (5 if extra else 4):
             del rows[prns[worst]]
             continue
         return x[:3], float(x[3]), {p: float(r) for p, r in zip(prns, res)}
@@ -591,7 +609,8 @@ class Estimator:
         else:
             corr_f = corr
         if snapshot is not None and rates:
-            v = solve_velocity(snapshot, ephs, raw, rates, corr, par.max_rate_residual)
+            v = solve_velocity(snapshot, ephs, raw, rates, corr, par.max_rate_residual,
+                               device=[p for p in device if p in raw])
             if v is not None:
                 snapshot.velocity, snapshot.drift_mps = v[0], v[1]
 

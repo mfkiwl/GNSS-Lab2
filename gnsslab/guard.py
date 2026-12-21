@@ -429,14 +429,18 @@ class Guard:
                 v["code_m"] = float(res[a] - res[b])
             ka, kb = by.get(a), by.get(b)
             if ka is not None and kb is not None and ka.f_carrier is not None \
-                    and kb.f_carrier is not None:
-                ia = int(np.searchsorted(ka.sample, sol.sample))
-                ib = int(np.searchsorted(kb.sample, sol.sample))
+                    and kb.f_carrier is not None and len(ka.sample) and len(kb.sample):
+                # live, only about 0.25 s of tracking lie beyond the epoch (21 Dec
+                # 2026): the rate needs ±0.5 s, so both bands are compared at the
+                # same moment a little earlier, where both have the data
+                s = min(sol.sample, min(ka.sample[-1], kb.sample[-1]) - 0.55 * self.fs)
+                ia = int(np.searchsorted(ka.sample, s))
+                ib = int(np.searchsorted(kb.sample, s))
                 steady = all(100 <= i < len(k.sample) - 100 and
                              po._carrier_wander(k, i) <= self.par.pair_wander_hz
                              for k, i in ((ka, ia), (kb, ib)))
-                fa = ka.doppler(sol.sample, self.fs, 0.5) if steady else None
-                fb = kb.doppler(sol.sample, self.fs, 0.5) if steady else None
+                fa = ka.doppler(s, self.fs, 0.5) if steady else None
+                fb = kb.doppler(s, self.fs, 0.5) if steady else None
                 if fa is not None and fb is not None:
                     v["rate_mps"] = float(-(fa / ka.carrier_hz - fb / kb.carrier_hz) * po.C)
             if len(v) > 1:

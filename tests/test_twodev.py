@@ -254,3 +254,26 @@ def test_band_pair_rate_levels(monkeypatch):
     assert g.p["band_pair"].level == 2
     assert "G05 L1 against G05 L2C" in g.p["band_pair"].text
     assert "range rate +25.0 m/s" in g.p["band_pair"].text
+
+
+def test_velocity_with_second_hackrf_off(scene):
+    """Right after the tie has formed B's carriers can be 100 Hz off as a group:
+    with a drift of their own the fixed antenna keeps zero velocity."""
+    from gnsslab import estimation as es
+    rx, prns = scene
+    t = T_START + 30.0
+    ephs, meas, rates = {}, {}, {}
+    for p in prns:
+        eph = nv.example_ephemeris(p, nv.toe_for(T_START), WEEK)
+        tsv = po.signal_time(eph, rx, t, atmosphere=False)[0]
+        r1 = np.linalg.norm(po.satellite_position(eph, tsv - 0.5) - rx)
+        r2 = np.linalg.norm(po.satellite_position(eph, tsv + 0.5) - rx)
+        ephs[p], meas[p] = eph, tsv
+        rates[p] = -(r2 - r1) / 1575.42e6 * 1575.42e6 / es.LAMBDA \
+            + (100.0 if p in prns[4:] else 0.0)
+    sol = po.solve(list(meas.items()), ephs, t, po.Corrections(), 5.0)
+    sol.ecef = rx.copy()
+    one = es.solve_velocity(sol, ephs, meas, rates, max_residual=1e9)
+    own = es.solve_velocity(sol, ephs, meas, rates, max_residual=1e9, device=prns[4:])
+    assert np.linalg.norm(one[0]) > 3.0
+    assert np.linalg.norm(own[0]) < 0.5
