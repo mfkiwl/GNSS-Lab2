@@ -1894,6 +1894,16 @@ def _two_device_report(rx, args, zz) -> None:
     """Stage 16: the tie of the two HackRFs at the end of a live run; each keeps
     its own crystal value (stored by serial number)."""
     t = rx.tie.tie if rx.tie is not None else None
+    hc = getattr(rx.partner, "has_corr", None)
+    if hc is not None:                       # stage 17: E6 for HAS, no measurements of its own
+        col = rx.partner.has_col
+        print(f"Second HackRF: Galileo E6, HAS – {len(col.messages)} messages "
+              f"({col.repeats} received again), {len(hc.clock)} clocks and {len(hc.orbit)} "
+              f"orbits; applied to {rx._has_used} satellite measurements"
+              + (f"; not applied: " + ", ".join(f"{n}× {k}" for k, n in
+                                                sorted(hc.rejected.items()))
+                 if hc.rejected else ""))
+        return
     if t is None:
         print("Second HackRF: not tied (never enough satellites at the same time)")
         return

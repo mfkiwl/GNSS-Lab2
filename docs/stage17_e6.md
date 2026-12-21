@@ -13,7 +13,7 @@ Precise Point Positioning (PPP).
 | 4 | HAS messages: Reed-Solomon RS(255,32) from the pages of several satellites; message type 1 (mask, orbit, clock, biases) | done (checked against the ICD example) |
 | 5 | Command line `gnsslab has` | done |
 | 6 | Real signals: recording with the SPK6618H | done (21 December 2026): 6 satellites, every page valid, HAS messages decoded |
-| 7 | Live operation with its own reading process (HAS for the first HackRF's position) | built, replay checked; live run open. User interface open |
+| 7 | Live operation with its own reading process (HAS for the first HackRF's position) | done: live run 21 December 2026, 10 min, nothing dropped. User interface open |
 | 8 | Applying the corrections in a position (orbit, clock, code biases) | done; real check 21 December 2026 with two HackRFs (E6 + L1/E1 at the same time), see below |
 
 Synthetic test signals are only ever written to files, never transmitted.
@@ -285,10 +285,29 @@ of the same process; it fell behind real time from 114 s on (A and B
 together about 120 % of one process). Live, the HackRFs are read in
 processes of their own – whether the load holds there shows the live run.
 
+**Live run (21 December 2026, 21:28 local time, 10 min).** HackRF …2f566163 on
+L1/E1 (position), HackRF …2e517453 with the SPK6618H on E6, indoors at the
+window, receive only:
+
+| | |
+|---|---|
+| Real time | 600 s, **0.0 s dropped**, load 27–38 % of one core (32 % on average) |
+| E6 | E14, E15, E27, E30 found after 1.4 s, all held for 10 min at 41–44 dB-Hz |
+| HAS | 72 messages; first position after 50 s with HAS at once (53 clocks, 55 orbits) |
+| Position | 550 solutions, GPS L1 + Galileo E1 (G01, G02, G08, E13, E15, E27, E30; PDOP 5.5–17), spread of the last 30 solutions E/N/U 1.5 / 1.1 / 1.5 m |
+| OSNMA | 111 tags ok, E13, E15, E27, E30 authenticated |
+
+The guard reported "suspicious" for a line in the L1 spectrum at −800 to
+−845 kHz (10–13 dB). It shows in the L1 recording of the same evening as well
+(HackRF …2f566163, the other HackRF on E6) and is a finding of its own, not
+of HAS. The end of the run now reports the E6 receiver ("Second HackRF:
+Galileo E6, HAS – … messages, applied to … measurements") instead of "not
+tied", which belongs to two HackRFs that both measure.
+
 ## Not yet
 
 - **The gain of HAS.** It needs a free sky, more satellites and a surveyed
   reference point; indoors at the window the code noise hides it.
-- **HAS live with the two HackRFs** (built and checked by replay; the live
-  run is open) and in the user interface.
+- **HAS in the user interface.**
+- **The L1 spectrum line at −800 to −845 kHz** seen with the second HackRF on E6.
 - **E6 position** from the page starts and the ephemeris cache.
