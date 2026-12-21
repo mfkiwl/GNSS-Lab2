@@ -30,6 +30,9 @@ Spoofing – someone transmits counterfeit GPS signals:
                  drifts at walking speed (stage 13)
   * cross_band   the position differs from the one of a second band of the
                  same antenna, e.g. L5/E5a against L1/E1 (stage 13)
+  * band_pair    the same GPS satellite on two bands (two HackRFs: L1 on one,
+                 L2C or L5 on the other) disagrees in range or range rate
+                 (stage 16) – a spoofer of one band has to match the other
 
 Regional, from aircraft (stage 11, online ADS-B data, adsb.py):
   * aircraft     share of aircraft in the region reporting degraded GNSS
@@ -76,6 +79,7 @@ CHECKS = (
     ("operator", "Operator status", SPOOFING),
     ("motion", "Stationary antenna", SPOOFING),
     ("cross_band", "Second band", SPOOFING),
+    ("band_pair", "Same satellite, two bands", SPOOFING),
     ("aircraft", "Aircraft GNSS (ADS-B)", JAMMING),
     ("aircraft_pos", "Aircraft positions (ADS-B)", SPOOFING),
 )
@@ -116,7 +120,7 @@ def semi_major_axis(eph: dict) -> Optional[float]:
 # These spoofing checks also trigger when a jammer corrupts the measurements.
 # If they only become suspicious after a jamming onset, they count as its
 # consequence.
-CONSEQUENCES = ("jump", "clock", "doppler", "cn0_pattern", "motion", "cross_band")
+CONSEQUENCES = ("jump", "clock", "doppler", "cn0_pattern", "motion", "cross_band", "band_pair")
 
 
 @dataclass
@@ -200,6 +204,16 @@ class GuardParams:
     cross_m_per_pdop: float = 15.0
     cross_dt_s: float = 0.6                         # counterpart at most this far apart
     cross_epochs: int = 3
+    # stage 16: the same GPS satellite on L1 and on L2C/L5 (two HackRFs, tied by the
+    # signals). Range: difference of the two residuals of the joint single-epoch
+    # solution (ionosphere, multipath and noise of both bands). Range rate: from the
+    # two carriers, each divided by its own frequency (the crystal error is then the
+    # same for both, after the tie); the median of the pairs is taken off with ≥ 3
+    # pairs (what the tie leaves of the crystal difference).
+    pair_code_m: Sequence[float] = (40.0, 100.0)    # suspicious, alarm
+    pair_rate_mps: Sequence[float] = (8.0, 20.0)
+    pair_epochs: int = 3                             # this many epochs in a row
+    pair_wander_hz: float = 20.0                     # carrier unsteady: rate not used
 
 
 def orbit_kind(eph: dict) -> Optional[str]:
@@ -319,6 +333,7 @@ class Guard:
         self._second_t: List[float] = []            # GPS time of week, ascending
         self._second_x: List[np.ndarray] = []
         self._cross_deviating = 0
+        self._pair_deviating = 0
 
     # ---- space weather (stage 8) --------------------------------------------
     def space_weather(self, t: float, cond) -> None:
@@ -397,6 +412,84 @@ class Guard:
                       f"only one band moved")
         else:
             self._set(t, "cross_band", 0, f"agrees with the {name}: {d:.0f} m apart")
+
+    # ---- same satellite on two bands (stage 16) ------------------------------
+    def band_pair_values(self, sol, channels) -> Dict[int, dict]:
+        """Per GPS satellite on L1 and L2C/L5: {L1 id: {"code_m", "rate_mps", "other"}}."""
+        from . import ionofree
+        from . import position as po
+        res = getattr(sol, "residuals", None) or {}
+        by = {k.prn: k for k in channels}
+        out: Dict[int, dict] = {}
+        for a, b in ionofree.pairs(set(by) | set(res)):
+            v: dict = {"other": b}
+            if a in res and b in res:
+                v["code_m"] = float(res[a] - res[b])
+            ka, kb = by.get(a), by.get(b)
+            if ka is not None and kb is not None and ka.f_carrier is not None \
+                    and kb.f_carrier is not None:
+                ia = int(np.searchsorted(ka.sample, sol.sample))
+                ib = int(np.searchsorted(kb.sample, sol.sample))
+                steady = all(100 <= i < len(k.sample) - 100 and
+                             po._carrier_wander(k, i) <= self.par.pair_wander_hz
+                             for k, i in ((ka, ia), (kb, ib)))
+                fa = ka.doppler(sol.sample, self.fs, 0.5) if steady else None
+                fb = kb.doppler(sol.sample, self.fs, 0.5) if steady else None
+                if fa is not None and fb is not None:
+                    v["rate_mps"] = float(-(fa / ka.carrier_hz - fb / kb.carrier_hz) * po.C)
+            if len(v) > 1:
+                out[a] = v
+        rates = [v["rate_mps"] for v in out.values() if "rate_mps" in v]
+        if len(rates) >= 3:
+            m = float(np.median(rates))
+            for v in out.values():
+                if "rate_mps" in v:
+                    v["rate_mps"] -= m
+        return out
+
+    def _band_pairs(self, t: float, sol, channels) -> None:
+        from . import position as po
+        vals = self.band_pair_values(sol, channels)
+        if not vals:
+            return
+        par = self.par
+
+        def score(v):
+            return max(abs(v.get("code_m", 0.0)) / par.pair_code_m[0],
+                       abs(v.get("rate_mps", 0.0)) / par.pair_rate_mps[0])
+        worst = max(vals, key=lambda a: score(vals[a]))
+        w = vals[worst]
+
+        def describe(a, v):
+            parts = []
+            if "code_m" in v:
+                parts.append(f"range {v['code_m']:+.0f} m")
+            if "rate_mps" in v:
+                parts.append(f"range rate {v['rate_mps']:+.1f} m/s")
+            return f"{po.sat_label(a)} L1 against {po.sat_label(v['other'])}: " + ", ".join(parts)
+        n = len(vals)
+        if score(w) >= 1.0:
+            self._pair_deviating += 1
+        else:
+            self._pair_deviating = 0
+        if self._pair_deviating >= par.pair_epochs:
+            alarm = abs(w.get("code_m", 0.0)) >= par.pair_code_m[1] or \
+                abs(w.get("rate_mps", 0.0)) >= par.pair_rate_mps[1]
+            others = [a for a in vals if a != worst]
+            text = describe(worst, w) + " – one band does not fit the other"
+            if others:
+                text += f"; {sum(score(vals[a]) >= 1.0 for a in others)} of the other " \
+                        f"{len(others)} too"
+            self._set(t, "band_pair", 2 if alarm else 1, text)
+        else:
+            code = [abs(v["code_m"]) for v in vals.values() if "code_m" in v]
+            rate = [abs(v["rate_mps"]) for v in vals.values() if "rate_mps" in v]
+            text = f"{n} satellite(s) on both bands agree"
+            if code:
+                text += f": range within {max(code):.0f} m"
+            if rate:
+                text += f", range rate within {max(rate):.1f} m/s"
+            self._set(t, "band_pair", 0, text)
 
     # ---- stationary antenna (stage 13) ---------------------------------------
     def _motion(self, t: float, x: np.ndarray, pdop: float) -> None:
@@ -833,6 +926,8 @@ class Guard:
         self._motion(t, np.asarray(f.ecef, float),
                      float((getattr(f, "dop", None) or {}).get("pdop", 0.0) or 0.0))
         self._cross(t, sol, x, pdop)
+        if channels:
+            self._band_pairs(t, sol, channels)
         # Doppler versus orbit (every 5 solutions; paused after a data gap)
         if channels and self._n_sol % 5 == 1 and t > self._quiet_until:
             dk = po.doppler_check(channels, sol)

@@ -52,6 +52,7 @@ therefore compares with the spectrum of the first 10 s and only reports
 | OSNMA | Galileo TESLA key, root key signature or tags do not check out (stage 6B step 6); wrong tags of a satellite that flags itself out of service are only a note | wrong tag / wrong key, ≥ 3 wrong tags |
 | Stationary antenna | with *Fixed antenna* / `--stationary`: the position leaves its anchor or drifts (stage 13) | 30 / 60 m, 0.5 / 1.5 m/s |
 | Second band | positions of a second band of the same antenna (`--second-band`) differ (stage 13) | 20 / 50 m |
+| Same satellite, two bands | two HackRFs: a GPS satellite on L1 and on L2C/L5 disagrees in range or range rate, three epochs in a row (stage 16) | 40 / 100 m, 8 / 20 m/s |
 
 **Ephemeris findings decay:** the ephemeris check only runs when a data set
 arrives, at most every 30 s per satellite and often minutes apart. Other

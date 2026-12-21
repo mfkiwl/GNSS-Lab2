@@ -139,8 +139,10 @@ recordings work too.
   a surveyed reference (the median of about 8 m is common to all signals); the
   ionosphere-free combination (`--iono-free`) is built but at the window site worse
   (30 m instead of 7 m: the unmodelled ionosphere of 1–6 m is smaller than the
-  tripled noise) – to be tried outdoors or in a storm and a cross-band guard check
-  (same satellite on two bands), the user interface, `--sync` with a real clock
+  tripled noise) – to be tried outdoors or in a storm; the guard check of the same
+  satellite on two bands (`band_pair`) is built, measured on the capture (range
+  within 17 m, range rate within 5 m/s) and found a synthetic L1 spoofer 100 m
+  away – not yet run live; the user interface, `--sync` with a real clock
   cable (only synthetic so far).
 * **Own ADS-B reception (wish list):** decode 1090 MHz with the HackRF as a
   local jamming/spoofing indicator next to the online aircraft data. All

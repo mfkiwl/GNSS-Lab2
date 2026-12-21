@@ -194,3 +194,63 @@ def test_ionofree_pairs_only_gps():
     from gnsslab import ionofree
     ids = [5, po.L2C_ID + 5, 7, po.GAL_ID + 3, po.L5_ID + 9, 9, po.L2C_ID + 11]
     assert ionofree.pairs(ids) == [(5, po.L2C_ID + 5), (9, po.L5_ID + 9)]
+
+
+def _pair_guard(a, b):
+    """Run the guard over the joint single-epoch solutions of A and B."""
+    from gnsslab import guard as gd
+    tie = twodev.estimate(a, b, 4e6, 4e6, sync=True)
+    joint = twodev.joint_channels(a, b, tie, 4e6, 4e6)
+    g = gd.Guard(4e6)
+    sols = po.positions(joint, 4e6, 2.0)
+    for s in sols:
+        g.solution(s.sample / 4e6, s, joint)
+    return g, sols
+
+
+def test_same_satellite_on_two_bands_agrees(scene):
+    rx, prns = scene
+    a = [_channel(p, rx, 0.3e-6, 0.0, 4e6, l2c=True) for p in prns[:5]]
+    b = [_channel(p, rx, 0.3e-6, 0.0, 4e6) for p in prns[:5]]
+    g, sols = _pair_guard(a, b)
+    c = g.p["band_pair"]
+    assert c.active and c.level == 0, c.text
+    assert "5 satellite(s) on both bands agree" in c.text
+
+
+def test_one_band_spoofed_is_found(scene):
+    """A spoofer sends GPS L1 for a place 1 km away; L2C stays genuine. The tie
+    takes what is common, the joint solution cannot fit both: the same satellite
+    differs on the two bands by far more than ionosphere and noise."""
+    rx, prns = scene
+    f = po.ecef_to_lla(rx)
+    fake = rx + po.enu_matrix(f[0], f[1]).T @ np.array([1000.0, 0.0, 0.0])
+    a = [_channel(p, rx, 0.3e-6, 0.0, 4e6, l2c=True) for p in prns[:5]]
+    b = [_channel(p, fake, 0.3e-6, 0.0, 4e6) for p in prns[:5]]
+    g, _ = _pair_guard(a, b)
+    c = g.p["band_pair"]
+    assert c.level >= 1, c.text
+    assert "one band does not fit the other" in c.max_text
+    assert c.max_text.startswith("G")
+
+
+def test_band_pair_rate_levels(monkeypatch):
+    """Range rate: a satellite whose two carriers disagree by 25 m/s for three
+    epochs in a row raises the alarm; one epoch alone does not."""
+    from types import SimpleNamespace
+    from gnsslab import guard as gd
+    g = gd.Guard(4e6)
+    vals = [{5: {"other": po.L2C_ID + 5, "code_m": 3.0, "rate_mps": 0.2}},
+            {5: {"other": po.L2C_ID + 5, "code_m": 3.0, "rate_mps": 25.0}}]
+    sol = SimpleNamespace(sample=0.0)
+    monkeypatch.setattr(g, "band_pair_values", lambda s, c: vals[0])
+    g._band_pairs(1.0, sol, [None])
+    assert g.p["band_pair"].level == 0
+    monkeypatch.setattr(g, "band_pair_values", lambda s, c: vals[1])
+    g._band_pairs(2.0, sol, [None])
+    assert g.p["band_pair"].level == 0              # one epoch is not enough
+    g._band_pairs(3.0, sol, [None])
+    g._band_pairs(4.0, sol, [None])
+    assert g.p["band_pair"].level == 2
+    assert "G05 L1 against G05 L2C" in g.p["band_pair"].text
+    assert "range rate +25.0 m/s" in g.p["band_pair"].text

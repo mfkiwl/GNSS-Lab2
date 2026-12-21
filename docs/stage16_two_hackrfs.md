@@ -228,3 +228,51 @@ So the option stays off by default. It pays off where the ionosphere is large
 against the noise: at noon and in high solar activity, in a magnetic storm, at an
 antenna with a clear view, or later with carrier phases.
 
+## Guard: the same satellite on two bands (`band_pair`)
+
+With two HackRFs on two bands, a GPS satellite is often received twice: on L1 by
+one device and on L2C (or L5) by the other. Both signals come from the same
+satellite over the same path, so they must agree – up to the ionosphere, which
+differs between the bands by a few metres. A spoofer that sends only L1 (the
+usual case: cheap spoofers and most attacks known so far stay on L1) would have
+to match the genuine L2C signal satellite by satellite. The guard compares, in
+every live epoch:
+
+* **range:** the residual of the L1 measurement minus that of the L2C measurement
+  in the joint single-epoch solution (the tie and the remaining offset of the
+  second HackRF are common to all satellites of that device and drop out);
+* **range rate:** each carrier divided by its own frequency, as speed. After the
+  tie both carriers carry the same crystal error; what the tie leaves is taken
+  off as the median of the pairs (with at least three). Carriers that wander by
+  more than 20 Hz within a second (slipped loop) are left out.
+
+The check reports "suspicious" from 40 m or 8 m/s and "alarm" from 100 m or
+20 m/s, each only after three epochs in a row, and names the satellite, e.g.
+"G28 L1 against G28 L2C: range +231 m – one band does not fit the other; 3 of the
+other 4 too".
+
+**Normal values (captured run, 21 December 2026, 600 s, G26, G28 and G31 on both
+bands):**
+
+| | spread (σ) | largest value |
+|---|---|---|
+| range L1 − L2C | 3.7–4.4 m | 17 m |
+| range rate L1 − L2C | 0.1 m/s (G26 rising: 0.9 m/s) | 4.9 m/s (G26) |
+
+**Synthetic L1 spoofer** (a place next to the true one, L2C genuine, five
+satellites on both bands): 100 m away → suspicious (77 m), 300 m → alarm (231 m),
+1 km → alarm (419 m).
+
+**Limits:**
+
+* A spoofer that shifts only the *time* of L1 for all satellites alike is taken
+  up by the tie between the devices – unless the HackRFs share a clock (`--sync`),
+  where the tie would then no longer fit and says so.
+* A spoofer that sends all bands consistently (L1 and L2 and L5) is not seen by
+  this check; the other checks still apply.
+* The range rate sees a spoofer only if its Dopplers differ from the true ones:
+  a faked place a few kilometres away changes them by well under 1 m/s, a faked
+  motion or a replay (meaconing) with delay drift by more.
+* Not yet seen live; the spoofer is only synthetic (signals for tests exist only
+  as files and are never transmitted).
+
