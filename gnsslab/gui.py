@@ -548,14 +548,25 @@ def _bar_ticks(systems) -> tuple:
                     "b2a": [19, 29, 39, 49, 58], "b1i": [1, 16, 32, 48, 63],
                     "e5b": [1, 9, 18, 27, 36], "b2b": [19, 29, 39, 49, 58],
                     "l2c": [1, 8, 16, 24, 32], "b3i": [1, 16, 32, 48, 63]}[sys_]
+            if len(systems) > 2:                   # narrow (live page): two or three each
+                prns = prns[::2] if sys_ == systems[-1] else prns[:3:2]
         else:
             prns = list(range(first, last + 1, 2 if sys_ == "gps" else 3))
             if prns[-1] != last:
                 prns.append(last)
-        ticks += [(_bar_x(sys_, p, systems), _sat_text(sys_, p)) for p in prns]
+        # "G08 L2C": beside other systems only "G08", the band stands below (_bar_label)
+        ticks += [(_bar_x(sys_, p, systems),
+                   _sat_text(sys_, p).split(" ")[0] if several else _sat_text(sys_, p))
+                  for p in prns]
     off = _bar_offsets(systems)
     dividers = [off[s] + PRN_RANGE[s][0] - (BAR_GAP + 1) / 2 for s in systems[1:]]
     return ticks, dividers
+
+
+def _bar_label(systems) -> str:
+    """Text below the bar chart: the systems from left to right."""
+    return "satellite" if len(systems) < 2 else \
+        "satellite: " + " | ".join(SYSTEM_NAMES[s] for s in systems)
 
 
 def _ms_periods(ms, system: str) -> int:
@@ -1249,6 +1260,7 @@ class AcqTab(QtWidgets.QWidget):
                                             pen=pg.mkPen("r", style=QtCore.Qt.DashLine)))
         ticks, dividers = _bar_ticks(all_systems)
         self.p_bars.getAxis("bottom").setTicks([ticks])
+        self.p_bars.setLabel("bottom", _bar_label(all_systems))
         for divider in dividers:
             self.p_bars.addItem(pg.InfiniteLine(pos=divider, angle=90,
                                                 pen=pg.mkPen("#888888", width=1)))

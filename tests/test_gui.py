@@ -269,6 +269,12 @@ def test_bar_chart_ticks(app):
     ticks, _ = gui._bar_ticks(["gps"])
     assert [x for x, _ in ticks][:3] == [1, 3, 5] and ticks[-1] == (32, "32")
     # all three: BeiDou C19–C58 after Galileo, again 4 free slots
+    # two HackRFs: the band stands below the axis, not at every satellite
+    ticks, _ = gui._bar_ticks(["l2c", "gps", "galileo"])
+    assert [t for _, t in ticks] == ["G01", "G16", "1", "16", "E01", "E18", "E36"]
+    assert gui._bar_label(["l2c", "gps", "galileo"]) == "satellite: GPS L2C | GPS | Galileo"
+    assert gui._bar_label(["gps"]) == "satellite"
+    assert gui._bar_ticks(["l2c"])[0][0][1] == "G01 L2C"
     ticks, div = gui._bar_ticks(["gps", "galileo", "beidou"])
     assert dict(ticks)[77] == "C19" and dict(ticks)[116] == "C58" and div == [34.5, 74.5]
     ticks, div = gui._bar_ticks(["beidou"])

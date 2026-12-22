@@ -150,6 +150,7 @@ class SearchPanel(LivePanel):
                     pos=level, angle=0, pen=pg.mkPen("r", style=QtCore.Qt.DashLine)))
             ticks, dividers = g._bar_ticks(systems)
             self.p_bars.getAxis("bottom").setTicks([ticks])
+            self.p_bars.setLabel("bottom", g._bar_label(systems))
             for x in dividers:
                 self.p_bars.addItem(pg.InfiniteLine(pos=x, angle=90,
                                                     pen=pg.mkPen("#888888", width=1)))

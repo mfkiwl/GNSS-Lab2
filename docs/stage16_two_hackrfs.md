@@ -490,6 +490,20 @@ satellites with PDOP 22 determine it poorly). The corrections have not met a rea
   twice, none left out). Horizontal error 6.2 m (median), 95 % below 13.8 m.
 * The first six positions, five satellites with PDOP 29, were up to 142 m off
   horizontally and 195 m in height; right from the sixth satellite on.
-* The height was up to some 65 m too low around 400 s, with PDOP 4.6 (cause open).
+* The height was up to some 65 m too low around 400 s, with PDOP 4.6 (see below).
 * No data gap occurred: the two corrections above remain tested by replay only.
-* Cosmetic: with three systems the labels under the bars of tab 2 overlap.
+* With three systems the labels under the bars of tab 2 overlapped; corrected afterwards.
+
+**The height error around 400 s comes from the range of G08, not from the filter's
+arithmetic or the tie** as far as the positions show (raw data were not recorded). The
+direction of the error agrees with a wrong range of G08 on L2C alone (cosine 0.98 going
+down, 0.99 coming back; next best 0.84): about 50 m too long for a minute. At 75° elevation G08
+was the only satellite high in the sky, so the height hangs on it; at 27 dB-Hz it was weak.
+
+The likely reason is a reflection. The recording of 21 December shows the same kind of
+error in the raw signal, smaller: the code of G18 L2C (31 dB-Hz) swings by some 20 m
+within 70 s while its carrier stays locked; the strong satellites move by 4 m.
+
+No change to the smoothing: letting the carrier bridge such swings halves them in a
+simulation with 4 m of code noise, but hardly helps with 8 m (weak satellites) and handles
+real carrier slips worse. What helps is a second satellite high in the sky.
