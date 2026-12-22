@@ -3129,7 +3129,8 @@ class LiveReceiver:
             self.first_fix_s = s / self.fs
             la, lo, h = sol.lla
             self.report(f"first position after {s / self.fs:.1f} s: {la:.5f}° {lo:.5f}° "
-                        f"{po.maidenhead(la, lo, 8)} ({len(sol.sats)} satellites)")
+                        f"{po.maidenhead(la, lo, 8)} ({len(sol.sats)} satellites)"
+                        + (f" – {weak}" if (weak := po.weak_geometry(sol.dop)) else ""))
 
     # ---- state for the display ---------------------------------------------
     def _channel_state(self, lc: LiveChannel, last: Optional[po.Solution]) -> dict:

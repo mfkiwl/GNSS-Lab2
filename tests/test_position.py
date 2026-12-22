@@ -165,3 +165,27 @@ def test_short_channel_does_not_shorten_the_positions(monkeypatch):
     used.clear()
     po.positions([ch(i, 60000) for i in range(1, 4)] + [ch(4, 8000)], 1e6, 1.0)
     assert len(used) == 8                                   # only four: the common period
+
+
+def test_weak_geometry_is_marked():
+    """Live 22 Dec 2026: the first six positions (PDOP 29) were up to 142 m off in the
+    plane and looked like any other."""
+    from gnsslab import cli, gui
+    from gnsslab import position as po
+    assert "PDOP 29" in po.weak_geometry({"pdop": 29.0})
+    assert "about 140 m" in po.weak_geometry({"pdop": 29.0})
+    assert po.weak_geometry({"pdop": float("inf")})
+    assert not po.weak_geometry({"pdop": 10.7}) and not po.weak_geometry(None)
+
+    def state(pdop):
+        return {"runtime_s": 121.0, "level_dbfs": None, "load": None, "dropped_s": 0.0,
+                "channels": [], "note": "", "summary": None, "first_fix_s": 120.8,
+                "guard": None,
+                "solution": {"lat": 50.5, "lon": 7.25, "height": 100.0, "height_msl": 53.0,
+                             "locator": "JO30pm", "dop": {"pdop": pdop, "hdop": pdop / 2},
+                             "satellites": [1, 2, 3, 4, 5], "rms": 1.0, "speed": 0.0,
+                             "time_utc": "12:00:00", "age_s": 0.1}}
+    assert "Weak satellite geometry" in gui._live_text(state(29.0))
+    assert "UNCERTAIN" in cli._live_line(state(29.0))
+    assert "geometry" not in gui._live_text(state(6.2))
+    assert "UNCERTAIN" not in cli._live_line(state(6.2))

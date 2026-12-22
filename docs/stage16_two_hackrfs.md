@@ -501,7 +501,8 @@ These corrections have not met a real gap yet.
 * Tied after 120 s, first position after 120.8 s, then every second to the end (485, none
   twice, none left out). Horizontal error 6.2 m (median), 95 % below 13.8 m.
 * The first six positions, five satellites with PDOP 29, were up to 142 m off
-  horizontally and 195 m in height; right from the sixth satellite on.
+  horizontally and 195 m in height; right from the sixth satellite on. Such positions
+  are now marked as uncertain ([stage 4](stage4_position.md#weak-geometry)).
 * The height was up to some 65 m too low around 400 s, with PDOP 4.6 (see below).
 * No data gap occurred: the corrections above remain tested by replay only.
 * With three systems the labels under the bars of tab 2 overlapped; corrected afterwards.

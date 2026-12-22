@@ -2422,8 +2422,11 @@ def _live_text(z: dict) -> str:
         head = (f"<span style='color:{_color('red')}'><b>Last position "
                 f"{s['age_s']:.0f} s ago</b> – currently no solution: {z['note']}</span>"
                 if stale else "")
+        weak = po.weak_geometry(d)
         lines = [
             head,
+            f"<span style='color:{_color('orange')}'><b>{weak[0].upper()}{weak[1:]}</b></span>"
+            if weak else "",
             f"<span style='font-size:15pt{'; color:' + grey if stale else ''}'><b>"
             f"{s['lat']:.6f}° N &nbsp; {s['lon']:.6f}° E</b></span>",
             f"<span style='font-size:13pt'>Locator <b>{s['locator']}</b> &nbsp; height "

@@ -1211,6 +1211,24 @@ def check(z: dict, reference: str = REFERENCE_LOCATOR) -> List[dict]:
     return out
 
 
+#: From this PDOP on a position is marked as uncertain. Error in space per PDOP [m],
+#: from two live runs with the antenna indoors (22 Dec 2026, 968 epochs: 68 % within
+#: 4.4 and 5.0 m, at PDOP 29 7.2 m). Around PDOP 10 the filter still held 1.3 m.
+WEAK_PDOP = 15.0
+ERROR_PER_PDOP_M = 5.0
+
+
+def weak_geometry(dop: Optional[dict]) -> str:
+    """Warning when the satellites stand too unfavourably for a good position, else ''."""
+    pdop = float((dop or {}).get("pdop", 0.0) or 0.0)
+    if pdop < WEAK_PDOP:
+        return ""
+    if not math.isfinite(pdop):
+        return "weak satellite geometry: position uncertain"
+    return (f"weak satellite geometry (PDOP {pdop:.0f}): position uncertain, error "
+            f"about {round(pdop * ERROR_PER_PDOP_M, -1):.0f} m")
+
+
 def result_dict(solutions: Sequence[Solution], summ: dict, source: str = "",
                 notes: Sequence[str] = ()) -> dict:
     return {

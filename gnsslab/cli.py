@@ -1844,6 +1844,7 @@ def _velocity_text(v: dict, indent: str = "") -> str:
 
 
 def _live_line(z: dict) -> str:
+    from . import position as po
     from . import sbas
     def _n(k):
         return str(k["prn"]) if k.get("system", "gps") == "gps" else k["name"]
@@ -1863,6 +1864,8 @@ def _live_line(z: dict) -> str:
         parts.append(f"{s['lat']:.6f}° {s['lon']:.6f}° "
                      f"{s['height_msl']:.0f} m MSL "
                      f"{s['locator']} PDOP {s['dop']['pdop']:.1f} {s['time_utc']} UTC")
+        if po.weak_geometry(s["dop"]):
+            parts.append("UNCERTAIN (weak geometry)")
         if s.get("speed") is not None:
             parts.append(f"{s['speed']:.1f} m/s")
         pl = s.get("integrity")

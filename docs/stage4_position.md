@@ -200,3 +200,13 @@ EGM96 of the NGA (grid of 0.25°, `data/geoid`, 0.7 MB).
 * Check against published examples (MathWorks, GeographicLib) in North America, Africa
   and the Middle East: 0 to 7 cm difference. National height systems differ from EGM96 by
   up to a metre or so, more in a few places – well below the scatter of the fixes.
+
+## Weak geometry
+
+With few satellites in one part of the sky (PDOP 15 and more) tabs 5 and 6 (live), the
+status line of `gnsslab live` and the message of the first position mark the position as
+uncertain and name the error to expect: about 5 m per unit of PDOP. The figure comes from
+two live runs with the antenna indoors at a window (22 December 2026, 968 epochs): 68 % of
+the positions were within 4.4 and 5.0 m times PDOP in space, the six at PDOP 29 only
+within 7.2 m (95 %: 7.9 m). Outdoors it should be smaller (not measured). Around PDOP 10, reached after a good
+start, the Kalman filter still held 1.3 m times PDOP; therefore no mark there.
