@@ -185,7 +185,7 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
                "are not in view from Central Europe",
               c("pppb2b") + ", " + c("pos --pppb2b")],
         ["19", "BeiDou B3I (1268.52 MHz): messages D1 and D2 as on B1I, position, live, "
-               "user interface – tested with synthetic signals only so far",
+               "user interface; real recording with four satellites, live run still open",
               c("record --band b3") + ", " + c("--system b3i")],
     ], [10, 60, 30]))
 
@@ -569,8 +569,8 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
       "1268.52 MHz, " + c("gnsslab pos FILE --system b3i") + " gives the position and "
       + c("gnsslab live --system b3i") + " runs live at 10 MS/s. The satellites send the "
       "same messages as on B1I; the clock needs no group delay correction, because it "
-      "refers to B3I. A multi-band antenna is needed. Tested with synthetic signals only "
-      "so far.</p>")
+      "refers to B3I. A multi-band antenna is needed. A first real recording gave a "
+      "position with four satellites; the live run is still open.</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
@@ -712,7 +712,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage16_two_hackrfs.md"), "two HackRFs, one position: tie, ionosphere-free, two-band guard check"],
         [c("stage17_e6.md"), "Galileo E6 and the High Accuracy Service (HAS): C/NAV, Reed-Solomon, corrections, live"],
         [c("stage18_pppb2b.md"), "BeiDou PPP-B2b: GEO codes, message types, corrections (synthetic only)"],
-        [c("stage19_b3i.md"), "BeiDou B3I: codes, D1/D2, position, live (synthetic so far)"],
+        [c("stage19_b3i.md"), "BeiDou B3I: codes, D1/D2, position, live, real recording"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],

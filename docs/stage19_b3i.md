@@ -4,16 +4,18 @@ The open BeiDou signal on 1268.52 MHz, sent by BeiDou-2 and BeiDou-3 on all
 orbits (MEO, IGSO, GEO). Source: **BDS-SIS-ICD-B3I-1.0** (China Satellite
 Navigation Office, February 2018).
 
-**So far checked with synthetic signals only** – a real recording and a live
-run are still to come.
+**Checked with a real recording (22 December 2026): four satellites and a
+position.** A live run with the HackRF is still to come; D2 of the GEOs is
+checked with synthetic signals only.
 
 | Step | Content | Status |
 |---|---|---|
 | 1 | Codes (table 4-1), test signal generator | done |
-| 2 | Acquisition, tracking (D1 with NH code, D2 of the GEOs) | done (synthetic) |
-| 3 | D1 and D2 messages, clock without T_GD, position, command line | done (synthetic) |
+| 2 | Acquisition, tracking (D1 with NH code, D2 of the GEOs) | done (D2: synthetic) |
+| 3 | D1 and D2 messages, clock without T_GD, position, command line | done (D2: synthetic) |
 | 4 | Live operation, gap search, user interface | done (synthetic) |
-| 5 | Real recording, live run with the HackRF | open |
+| 5 | Real recording | done (22 December 2026) |
+| 6 | Live run with the HackRF | open |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -41,8 +43,8 @@ The code is the sum of two 13-stage registers:
 
 Table 4-1 gives every G2 start twice, as a state and as a number of shifts from
 all ones. Both agree for all 63 satellites with the register used here, and for
-only one of them with the reciprocal polynomial. What this does not prove is that the
-output is taken from stage 13; a real satellite has to confirm it.
+only one of them with the reciprocal polynomial. That the output is taken from
+stage 13 was confirmed by the real satellites.
 
 ## Tracking (`b3itracking.py`)
 
@@ -80,3 +82,27 @@ milliseconds, because data bits run on top of the NH code.
 
 The position check uses the same orbit and clock model for making and reading
 the signal: it proves the processing, not the reading of the ICD.
+
+## Real recording (22 December 2026)
+
+120 s at a window with the SPK6618H (HackRF, 20 MS/s, LNA 24 dB, VGA 30 dB).
+
+| Satellite | Elevation | C/N0 | Ephemeris |
+|---|---|---|---|
+| C39 | 52° | 44.9 dB-Hz | complete |
+| C22 | 50° | 43.2 dB-Hz | complete |
+| C21 | 52° | 38.4 dB-Hz | complete |
+| C14 | 31° | 37.3 dB-Hz | complete |
+
+- **Search:** these four in 40 ms; 200 ms found no further one. No GEO.
+- **Gap:** 224 samples (11 µs) were missing at 15.4 s, which hackrf_transfer did
+  not report. All four channels lost the signal there. The remaining 104 s,
+  found by `gnsslab gaps`, were evaluated.
+- **Position:** in all 104 epochs, spread 0.7 m east, 0.6 m north, 1.2 m up.
+  Against the mean of four one-hour live runs at the same window it is about
+  11 m off horizontally and 5 m in height, with four satellites on one side of
+  the sky (PDOP 9.4).
+- **Clock without T_GD:** with four satellites the residuals of the solution say
+  nothing. At the position of the live runs, with only the clock free, the
+  ranges fit to 1.4 m without T_GD and to 3.3 m with T_GD1 subtracted. This
+  supports the ICD's rule; it is one recording.

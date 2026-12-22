@@ -3686,7 +3686,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<p>GNSS software receiver (GPS L1 C/A, Galileo E1, BeiDou B1C/B1I, EGNOS, "
             "GLONASS L1OF, the L5 band: GPS L5, Galileo E5a, BeiDou B2a, the E5b "
             "band: Galileo E5b, BeiDou B2b, BeiDou PPP-B2b (synthetic signals only), GPS L2C, "
-            "BeiDou B3I (synthetic signals only so far), and "
+            "BeiDou B3I, and "
             "Galileo E6 with the HAS "
             "corrections from a second HackRF) for IQ "
             "recordings of the HackRF One – a "
