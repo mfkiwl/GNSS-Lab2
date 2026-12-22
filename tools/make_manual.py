@@ -95,7 +95,7 @@ def content(shots: str) -> str:
 <h1 align="center" style="font-size: 30pt;">GNSS-Lab</h1>
 <p align="center" style="font-size: 15pt; color: {BLUE};">User manual</p>
 <p align="center">GNSS software receiver for HackRF One IQ data<br>
-GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF · GPS L2C/L5 · Galileo E5a/E5b · BeiDou B2a/B2b<br>live operation · two HackRFs · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
+GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF · GPS L2C/L5 · Galileo E5a/E5b/E6 · BeiDou B2a/B2b/B3I<br>live operation · two HackRFs · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
 <p align="center" class="small">Version {__version__} · {today}</p>
 <p>&nbsp;</p>
 """)
@@ -313,7 +313,8 @@ gnsslab live --system both                      # live with the HackRF"""))
       "enlarges a plot; the positions of the splitters are kept. The third row of "
       "options adds a <i>Second HackRF</i> (stage 16, chapter 7): its band, its serial "
       "number (for a replay its recording), <i>Common clock (sync)</i> and "
-      "<i>Ionosphere-free</i>; its satellites appear with “(B)”. Its last band, "
+      "<i>Ionosphere-free</i>; its satellites appear with “(B)”, also in the live pages "
+      "of tabs 2–4. Its last band, "
       "<i>E6 band: Galileo HAS corrections</i> (stage 17), makes it a source of HAS "
       "corrections: satellites that use them show <i>HAS</i> in the OSNMA/EGNOS "
       "column.</p>")
@@ -441,8 +442,7 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
     a(pre("""gnsslab live --system both --serial 2f566163 \\
     --second-system e6 --second-serial 2e517453       # live, HAS from E6"""))
     a(box("A first position needs about 30 s of navigation data per satellite. With a "
-          "poor view of the sky (few satellites, C/N0 below 30 dB-Hz) it can take several "
-          "minutes, and the position is less accurate (PDOP above 5)."))
+          "poor view of the sky it takes minutes and is less accurate."))
 
     # ---------------------------------------------------------------- 8
     a(PAGE + "<h2>8 Guard against jamming and spoofing</h2>")
@@ -464,13 +464,13 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
         ["Doppler/orbit", "Dopplers do not fit position and orbits"],
         ["Time/computer clock", "GNSS time deviates from the computer clock"],
         ["Ephemeris", "received ephemeris contradicts the cache or no real orbit"],
-        ["OSNMA", "Galileo TESLA key, root key signature or tags do not check out"],
+        ["OSNMA", "Galileo TESLA key, root key signature or tags are wrong"],
         ["Aircraft GNSS (ADS-B)", "stage 11, online: share of aircraft in the region whose "
          "NIC/NACp report degraded or lost GNSS (regional jamming)"],
         ["Aircraft positions (ADS-B)", "stage 11, online: aircraft positions that cannot be "
          "genuine – far from the last good fix, several at one point, jumps"],
-        ["Operator status", "stage 12, online: a satellite healthy in its own message but not "
-         "usable for its operator (NAVCEN, GSC) – suspicious at most"],
+        ["Operator status", "stage 12, online: healthy in its own message, but not usable for "
+         "its operator (NAVCEN, GSC) – suspicious at most"],
         ["Stationary antenna", "stage 13, with <i>Fixed antenna</i>: the position moves away "
          "from its anchor (30 / 60 m) or drifts (0.5 / 1.5 m/s)"],
         ["Second band", "stage 13, " + c("guard --second-band") + ": the position differs "
@@ -479,7 +479,7 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
          "L2C/L5 disagrees in range (40 / 100 m) or range rate (8 / 20 m/s) – a spoofer of "
          "one band has to match the other"],
     ], [26, 74]))
-    a("<p><b>Aircraft as GNSS observers (stage 11).</b> With the check box <i>Aircraft "
+    a(PAGE + "<p><b>Aircraft as GNSS observers (stage 11).</b> With the check box <i>Aircraft "
       "(online)</i> in tab 6 or " + c("gnsslab live --adsb") + " GNSS-Lab asks the "
       "community network adsb.lol every 5 minutes for the aircraft within 150 NM. Every "
       "aircraft broadcasts in ADS-B how good its own GNSS position is (NIC, NACp); under "

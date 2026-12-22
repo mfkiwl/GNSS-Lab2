@@ -32,6 +32,8 @@ def _wait(app, w, max_s=900):
 
 
 def main(path: str, out: str) -> None:
+    from gnsslab import geoid
+    from gnsslab import position as po
     from gnsslab.gui import MainWindow
     os.makedirs(out, exist_ok=True)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -76,6 +78,12 @@ def main(path: str, out: str) -> None:
     if w.nav_tab.tab.rowCount():
         w.nav_tab.tab.selectRow(0)
     shot(3)
+    # the synthetic receiver stands in the centre of the locator square, 75 m above the
+    # ellipsoid: radar view against it, height entered above sea level
+    f = po.maidenhead_square("JO31jf")
+    level = geoid.above_sea_level(f["lat"], f["lon"], 75.0)
+    w.pos_tab.exact.setText(f"{f['lat']:.4f}, {f['lon']:.4f}, {level:.0f}")
+    w.pos_tab.views.setCurrentIndex(1)
     w.pos_tab.start()
     _wait(app, w)
     shot(4)
