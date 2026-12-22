@@ -400,4 +400,26 @@ epoch fix above is included as well):
 
 The larger errors come from 340–420 s, where G18 on L2C is 10–17 m off. The first
 HackRF alone shows a disturbance at the same time (height up to 73 m off), so it is in
-the recorded signal, not in the tie. **The fix has not yet been seen live.**
+the recorded signal, not in the tie. Confirmed live the same
+day, see below.
+
+## Third live run 22 December 2026 (after both fixes)
+
+16:49, 600 s, same bands and antennas. Nothing dropped, compute load 22 % of one core,
+first position after 51.8 s, tie at 56.0 s. The three runs of the day:
+
+| | 12:01 | 13:59 | 16:49 |
+|---|---|---|---|
+| epoch fix / carrier fix | no / no | yes / no | yes / yes |
+| solutions, of them repeated | 554, 90 | 539, 0 | 548, 0 |
+| satellites, PDOP (median) | 12, 2.4 | 11, 2.6 | 10, 2.7 |
+| height against the reference | −26 to +18 m | −55 to +22 m | **−6 to +6 m** |
+| spread of the height (σ) | 10.2 m | 13.3 m | **2.6 m** |
+| horizontal error, median / 95 % | 6.2 / 16.6 m | 8.7 / 25.9 m | 8.2 / 15.9 m |
+| jumps of a residual > 10 m | 148 | 116 | 12 |
+| measurements rejected | 8 | 237 | 8 |
+
+The satellites differ from run to run, so the horizontal errors compare only roughly.
+G04 on L2C (24–28 dB-Hz) and G16 (28–32 dB-Hz) were lost once each. Guard: normal, no
+finding. The second stream did not stop and there was no data gap, so waiting for a late
+stream and going on alone are checked by test only (a constant delay also by replay).
