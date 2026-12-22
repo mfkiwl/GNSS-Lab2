@@ -5,6 +5,7 @@ import pytest
 from gnsslab import navigation as nv
 from gnsslab import position as po
 from gnsslab import twodev
+from gnsslab.constants import C
 
 T_START = 345600.0 + 3600.0
 WEEK = 2448
@@ -330,3 +331,21 @@ def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
     assert before.max() < 1.2 and before.min() > 0.8
     assert step.max() < 4.5                     # the stop: at most the waiting time more
     assert epochs[-1][1] == 1 and epochs[-1][0] > 58
+
+
+@pytest.mark.parametrize("move_m", [0.0, 2.0])
+def test_carrier_stays_with_the_code_when_the_tie_is_refitted(move_m):
+    """Live the line of the tie is fitted anew every second: slope and start offset
+    change, the offset of the moment hardly. Code and carrier of the second HackRF
+    must move by the same amount, or the carrier smoothing runs away (live 22 Dec
+    2026: the height was 55 m off for a while)."""
+    fs, t, slope = 4e6, 600.0, 0.02 / C
+    tb = np.arange(t - 1, t + 1, 0.001)
+    k = po.Channel(5, {}, tb * fs, np.ones(len(tb), bool), 0, 0.0,
+                   f_carrier=np.zeros(len(tb)), carrier_phase=np.zeros(len(tb)))
+    old = twodev.to_frame(k, twodev.Tie(0.01, -2.5e-7), fs, fs)
+    new = twodev.to_frame(k, twodev.Tie(0.01 - slope * t + move_m / C, -2.5e-7 + slope), fs, fs)
+    code = -(new.t_sv(t * fs) - old.t_sv(t * fs)) * C              # pseudorange
+    carrier = -(new.phase(t * fs) - old.phase(t * fs)) * k.wavelength
+    assert code == pytest.approx(-move_m, abs=0.01)
+    assert carrier == pytest.approx(code, abs=0.01)

@@ -249,13 +249,13 @@ def to_frame(chan: po.Channel, tie: Tie, fs_a: float, fs_b: float,
         # with the rate of the moment (the phase follows Δ itself)
         if f_carrier is not None:
             f_carrier = f_carrier + tie.rate_at(t_a) * f_sig
-        if phase is not None:
-            phase = phase + f_sig * (tie.delta(t_a) - tie.delta0_s)
-    elif tie.rate:
-        if f_carrier is not None:
-            f_carrier = f_carrier + tie.rate * f_sig
-        if phase is not None:
-            phase = phase + tie.rate * f_sig * t_a
+    elif tie.rate and f_carrier is not None:
+        f_carrier = f_carrier + tie.rate * f_sig
+    if phase is not None:
+        # all of Δ, not only δ·t: live the line is fitted anew every second. Its slope
+        # and Δ0 change against each other, Δ itself hardly – δ·t alone moved the
+        # carrier (not the code) by metres, more the longer the run (22 Dec 2026)
+        phase = phase + f_sig * tie.delta(t_a)
     return replace(chan, sample=t_a * fs_a, f_carrier=f_carrier, carrier_phase=phase,
                    device=device)
 

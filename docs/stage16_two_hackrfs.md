@@ -375,9 +375,29 @@ of one core, tie at 60.0 s (5 epochs, spread 0.7 m), first position after 60.8 s
   of long earlier runs 8.7 m (median), 95 % below 26 m, largest 28 m.
 * **Guard:** normal, no finding; the same satellites on two bands agreed throughout.
 
-**Open: the height wandered.** Between about 160 and 200 s it fell from about 100 m to
-43 m and was back after half a minute. During that time the filter rejected G29 on both
-bands (innovation −22 to −33 m), although it was the strongest satellite and L1 and
-L2C agreed on it; E28 and E31 were rejected in turn. The guard stayed normal.
-Possibly reflections at the window pulled the filter away and it then shut out the good
-satellite; not yet investigated.
+**The height wandered – cause found and fixed the same day.** Between about 160 and
+200 s it fell from about 100 m to 43 m and came back within half a minute; the filter
+rejected G29 on both bands although it was the strongest satellite.
+
+The line of the tie (Δ0 + δ·t) is fitted anew every second. The carrier phase of the
+second HackRF was converted with δ·t alone. Slope and start offset change against each
+other: a slope 0.01 m/s different leaves Δ of the moment, and so the code, as it was,
+but moved the carrier by 0.6 m after one minute and 6 m after ten. The carrier
+smoothing followed, ran away from the code, and started afresh at 20 m – for every
+satellite of the second HackRF at another time. The carrier now follows the whole Δ.
+Recordings were not affected (their tie is fixed), nor was a single HackRF.
+
+Replay of the ten minutes of 21 December, against the live run that recorded them (the
+epoch fix above is included as well):
+
+| | live run, before | replay, now |
+|---|---|---|
+| jumps of a residual > 10 m | 68 | 1 |
+| measurements rejected | 56 | 1 |
+| horizontal error, median | 13.1 m | 5.3 m |
+| horizontal error, 95 % | 22.6 m | 31.9 m |
+| height error, median | 7.7 m | 9.4 m |
+
+The larger errors come from 340–420 s, where G18 on L2C is 10–17 m off. The first
+HackRF alone shows a disturbance at the same time (height up to 73 m off), so it is in
+the recorded signal, not in the tie. **The fix has not yet been seen live.**
