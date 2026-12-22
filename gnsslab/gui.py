@@ -676,7 +676,10 @@ def _radar_text(z) -> str:
     est = f" (estimated ±{z['sigma_m']:.1f} m)" if z.get("sigma_m") is not None else ""
     return (f"Deviation from the exact position: <b>{z['distance_m']:.1f} m</b>{est} towards "
             f"{z['bearing_deg']:.0f}°, height {z['up_m']:+.1f} m · median "
-            f"{z['cep50_m']:.1f} m, 95 % within {z['r95_m']:.1f} m")
+            f"{z['cep50_m']:.1f} m, 95 % within {z['r95_m']:.1f} m"
+            + ("<br>Entered height above sea level? The program expects it above the "
+               "ellipsoid: add the geoid height, e.g. 40+47 (tab 5, Exact position)."
+               if z.get("level_doubt") else ""))
 
 
 def _dark() -> bool:
@@ -2116,7 +2119,9 @@ class PosTab(QtWidgets.QWidget):
                               "exactly known antenna position: latitude, longitude [° decimal] "
                               "and height [m above the ellipsoid] – enables the radar view "
                               "of the deviation (tabs 5 and live). Stored only on this "
-                              "computer.")):
+                              "computer.\nMaps and phones give the height above sea level: add "
+                              "the geoid height of the place, on the Lower Rhine about "
+                              "47 m, e.g. 50.5, 7.25, 40+47")):
             v = QtWidgets.QVBoxLayout()
             lbl = QtWidgets.QLabel(name)
             lbl.setToolTip(tip)

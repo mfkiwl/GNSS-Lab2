@@ -14,6 +14,7 @@ the spokes.
 from __future__ import annotations
 
 import math
+import re
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
@@ -21,15 +22,20 @@ import numpy as np
 
 def parse_position(text: str) -> Optional[Tuple[float, float, float]]:
     """'lat, lon[, height]' in decimal degrees and metres (ellipsoid) → tuple.
+    The height may be a sum: height above sea level + geoid height, '40+47'.
     Empty text → None; anything malformed raises ValueError."""
     text = (text or "").strip()
     if not text:
         return None
+    text = re.sub(r"\s*\+\s+", "+", text)                        # "40 + 47"
     parts = [p for p in text.replace(";", ",").replace(" ", ",").split(",") if p]
     if len(parts) not in (2, 3):
         raise ValueError("expected 'latitude, longitude[, height]'")
     lat, lon = float(parts[0]), float(parts[1])
-    h = float(parts[2]) if len(parts) == 3 else 0.0
+    h = 0.0
+    if len(parts) == 3:
+        level, plus, geoid = parts[2].lstrip("+").partition("+")
+        h = float(level) + (float(geoid) if plus else 0.0)
     if not (-90 <= lat <= 90 and -180 <= lon <= 180 and -500 <= h <= 10000):
         raise ValueError("latitude −90…90°, longitude −180…180°, height −500…10000 m")
     return lat, lon, h
@@ -136,6 +142,17 @@ def heat(en: np.ndarray, ages: np.ndarray, radius: float, n: int = 201,
     return img
 
 
+def level_doubt(enu: np.ndarray) -> bool:
+    """Do the fixes lie well in the plane but all at another height? Then the entered
+    height is probably one above sea level (maps, phones), not above the ellipsoid:
+    the two differ by the geoid height, −105 to +85 m (Lower Rhine about +47 m)."""
+    enu = np.atleast_2d(enu)
+    up = float(np.median(enu[:, 2]))
+    return bool(len(enu) >= 30 and 25.0 < abs(up) < 120.0
+                and np.median(np.hypot(enu[:, 0], enu[:, 1])) < 0.4 * abs(up)
+                and np.median(np.abs(enu[:, 2] - up)) < 0.4 * abs(up))
+
+
 def summary(enu: np.ndarray, sigmas: Optional[Sequence[float]] = None) -> dict:
     """Newest deviation (distance, bearing) and statistics of all fixes."""
     enu = np.atleast_2d(enu)
@@ -143,7 +160,7 @@ def summary(enu: np.ndarray, sigmas: Optional[Sequence[float]] = None) -> dict:
     hor = np.hypot(enu[:, 0], enu[:, 1])
     return {"distance_m": float(math.hypot(e, n)),
             "bearing_deg": float(math.degrees(math.atan2(e, n)) % 360),
-            "up_m": float(u), "mean_distance_m": float(hor.mean()),
+            "up_m": float(u), "level_doubt": level_doubt(enu), "mean_distance_m": float(hor.mean()),
             "cep50_m": float(np.median(hor)), "r95_m": float(np.percentile(hor, 95)),
             "mean_offset_m": [float(v) for v in enu.mean(axis=0)],
             "sigma_m": None if sigmas is None or not len(sigmas) else float(sigmas[-1])}

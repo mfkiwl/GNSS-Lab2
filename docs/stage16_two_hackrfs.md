@@ -519,3 +519,9 @@ within 70 s while its carrier stays locked; the strong satellites move by 4 m.
 No change to the smoothing: letting the carrier bridge such swings halves them in a
 simulation with 4 m of code noise, but hardly helps with 8 m (weak satellites) and handles
 real carrier slips worse. What helps is a second satellite high in the sky.
+
+**Height against the exact position in the window.** It showed +57 to +74 m although the
+height was right to some metres: the entered height was one above sea level, the program
+expects it above the ellipsoid (geoid height on the Lower Rhine about +47 m). The field
+*Exact position* now also takes the sum, e.g. `40+47`, and when the fixes are good in the
+plane but all at another height the radar view points to this mix-up.

@@ -10,6 +10,14 @@ def test_parse_position():
     assert radar.parse_position("") is None
     assert radar.parse_position("50.5, 7.25") == (50.5, 7.25, 0.0)
     assert radar.parse_position("50.5;7.25;120") == (50.5, 7.25, 120.0)
+    # height above sea level + geoid height
+    for text in ("50.5, 7.25, 40+47", "50.5 7.25 40 + 47", "50.5;7.25;+40+47"):
+        assert radar.parse_position(text) == (50.5, 7.25, 87.0)
+    assert radar.parse_position("50.5, 7.25, -3+47.5") == (50.5, 7.25, 44.5)
+    assert radar.parse_position("+50.5, +7.25, 87") == (50.5, 7.25, 87.0)
+    assert radar.parse_position("50.5 +7.25 87") == (50.5, 7.25, 87.0)
+    with pytest.raises(ValueError):
+        radar.parse_position("50.5, 7.25, 40+")
     with pytest.raises(ValueError):
         radar.parse_position("95, 7")
     with pytest.raises(ValueError):
@@ -65,3 +73,15 @@ def test_spot_size_follows_the_estimated_error():
         pytest.approx(2.0 + 6.0 * np.exp(-1.0))
     assert radar.cloud_sigma([8.0] * 5 + [2.0] * 16, ages, tau=4.0) == \
         pytest.approx(2.0 + 6.0 * np.exp(-4.0))
+
+
+def test_hint_when_the_height_is_one_above_sea_level():
+    """Live 22 Dec 2026: 6 m off in the plane, but +57 to +74 m in height all the time."""
+    from gnsslab.gui import _radar_text
+    rng = np.random.default_rng(3)
+    enu = rng.normal(0, 1, (200, 3)) * [6.0, 6.0, 12.0]
+    text = _radar_text(radar.summary(enu + [0, 0, 57.0]))
+    assert "sea level" in text and "40+47" in text
+    assert "sea level" not in _radar_text(radar.summary(enu))                # right height
+    assert not radar.level_doubt((enu + [0, 0, 57.0])[:10])                  # too few yet
+    assert not radar.level_doubt(enu * 8 + [0, 0, 57.0])                     # just bad fixes
