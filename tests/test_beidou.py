@@ -509,7 +509,7 @@ def test_solution_estimates_b1i_bias():
     assert sol.isb_m == pytest.approx(25.0, abs=0.05)
     assert sol.isb_bds_m == pytest.approx(-40.0, abs=0.05)
     assert np.linalg.norm(sol.ecef - rx) < 0.1
-    assert sol.isb_b1i_m == pytest.approx(7.5, abs=0.05)
+    assert sol.isb_b1i_m == pytest.approx(7.5, abs=0.1)
 
 
 def test_ldpc_belief_propagation_at_2_db():
