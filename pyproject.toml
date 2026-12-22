@@ -32,7 +32,8 @@ include = ["gnsslab*"]
 
 [tool.setuptools.package-data]
 gnsslab = ["resources/*.png", "resources/*.ico", "resources/*.icns", "resources/*.txt",
-           "data/nequick/README.md", "data/nequick/ccir/*.txt", "data/nequick/modip/*.asc"]
+           "data/nequick/README.md", "data/nequick/ccir/*.txt", "data/nequick/modip/*.asc",
+           "data/geoid/README.md", "data/geoid/*.npz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

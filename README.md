@@ -294,6 +294,7 @@ gnsslab/
   l2c.py           stage 15: GPS L2C codes (CM, CL), search settings
   l2ctracking.py   stage 15: L2C tracking (data on CM, pilot CL)
   radar.py         radar view: deviation from an exact position, fading cloud
+  geoid.py         height above sea level ↔ above the ellipsoid, worldwide (EGM96)
   adsb.py          stage 11: online ADS-B data of aircraft (NIC/NACp) as guard source
   satstatus.py     stage 12: satellite status from the signal and the operators (NAVCEN, GSC)
   wideband.py      stage 7: split a 20 MS/s wideband recording (file or live stream) into L1 and B1I

@@ -33,6 +33,7 @@ added here when they are used.
 | **Galileo OSNMA SIS ICD**, issue 1.1 | OSNMA field layout, MAC look-up table (annex C), TESLA key chain, DSM-KROOT / DSM-PKR | `osnma.py`; [stage 6B](stage6_galileo.md) |
 | **Galileo OSNMA Receiver Guidelines**, issue 1.3 | Verification steps; test vectors of annex A are in the unit tests | `osnma.py`, `tests/test_osnma.py` |
 | **RTCA DO-229** (MOPS for GPS/SBAS airborne equipment), appendices A and J | SBAS messages, corrections, degradation (ε_fc, ε_rrc, ε_ltc, ε_er, ε_iono), protection levels, ionospheric grid interpolation, type 27 regions | `sbas.py`; [stage 6D](stage6_sbas.md), [message types](sbas_message_types.md). The document itself was **not available**: field layouts come from the sources below and were checked against real data. |
+| **EGM96** geoid, National Geospatial-Intelligence Agency (NGA), public domain; grid `us_nga_egm96_15.tif` of the PROJ data collection ([cdn.proj.org](https://cdn.proj.org)) | height above sea level ↔ above the ellipsoid | `geoid.py`, `data/geoid`; [stage 4](stage4_position.md) |
 | **WGS 84** | Earth model (ellipsoid, Earth rotation rate, GM) | `navigation.py`, `position.py` |
 
 ## Literature and web pages

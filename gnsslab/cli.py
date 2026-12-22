@@ -1690,7 +1690,8 @@ def cmd_pos(args):
     sp = z["spread_m"]
     print(f"""
 Position (mean over {z['epochs']} epochs):
-  lat {z['lat']:.6f}°  lon {z['lon']:.6f}°  height {z['height']:.1f} m above ellipsoid
+  lat {z['lat']:.6f}°  lon {z['lon']:.6f}°  height {z['height_msl']:.1f} m above sea level \
+({z['height']:.1f} m above ellipsoid)
   locator {z['locator']}
   spread east {sp['east']:.1f} m, north {sp['north']:.1f} m, up {sp['up']:.1f} m
   DOP: GDOP {z['dop']['gdop']:.1f}  PDOP {z['dop']['pdop']:.1f}  HDOP {z['dop']['hdop']:.1f}  \
@@ -1859,7 +1860,8 @@ def _live_line(z: dict) -> str:
     parts.append(f"channels {chans or '–'}")
     s = z["solution"]
     if s:
-        parts.append(f"{s['lat']:.6f}° {s['lon']:.6f}° {s['height']:.0f} m "
+        parts.append(f"{s['lat']:.6f}° {s['lon']:.6f}° "
+                     f"{s['height_msl']:.0f} m MSL "
                      f"{s['locator']} PDOP {s['dop']['pdop']:.1f} {s['time_utc']} UTC")
         if s.get("speed") is not None:
             parts.append(f"{s['speed']:.1f} m/s")

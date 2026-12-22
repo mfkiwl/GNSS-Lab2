@@ -676,10 +676,7 @@ def _radar_text(z) -> str:
     est = f" (estimated ±{z['sigma_m']:.1f} m)" if z.get("sigma_m") is not None else ""
     return (f"Deviation from the exact position: <b>{z['distance_m']:.1f} m</b>{est} towards "
             f"{z['bearing_deg']:.0f}°, height {z['up_m']:+.1f} m · median "
-            f"{z['cep50_m']:.1f} m, 95 % within {z['r95_m']:.1f} m"
-            + ("<br>Entered height above sea level? The program expects it above the "
-               "ellipsoid: add the geoid height, e.g. 40+47 (tab 5, Exact position)."
-               if z.get("level_doubt") else ""))
+            f"{z['cep50_m']:.1f} m, 95 % within {z['r95_m']:.1f} m")
 
 
 def _dark() -> bool:
@@ -2097,6 +2094,10 @@ class PosTab(QtWidgets.QWidget):
         self.exact.setPlaceholderText("lat, lon, height")
         self.exact.setMinimumWidth(170)
         self.exact.editingFinished.connect(self._exact_changed)
+        self.exact_level = QtWidgets.QComboBox()
+        self.exact_level.addItems(["above sea level", "above ellipsoid"])
+        self.exact_level.setCurrentIndex(int(settings.value("position/exact_level", 0)))
+        self.exact_level.currentIndexChanged.connect(self._exact_changed)
         self.iono = QtWidgets.QCheckBox("Ionosphere")
         self.iono.setChecked(True)
         self.tropo = QtWidgets.QCheckBox("Troposphere")
@@ -2117,11 +2118,12 @@ class PosTab(QtWidgets.QWidget):
                               "known location for the plausibility check (empty = none)"),
                              ("Exact position", self.exact,
                               "exactly known antenna position: latitude, longitude [° decimal] "
-                              "and height [m above the ellipsoid] – enables the radar view "
-                              "of the deviation (tabs 5 and live). Stored only on this "
-                              "computer.\nMaps and phones give the height above sea level: add "
-                              "the geoid height of the place, on the Lower Rhine about "
-                              "47 m, e.g. 50.5, 7.25, 40+47")):
+                              "and height [m] – enables the radar view of the deviation "
+                              "(tabs 5 and live). Stored only on this computer."),
+                             ("Its height is", self.exact_level,
+                              "Maps and phones give the height above sea level, surveyed GNSS "
+                              "points often the one above the ellipsoid (WGS 84). The program "
+                              "converts with the worldwide geoid model EGM96.")):
             v = QtWidgets.QVBoxLayout()
             lbl = QtWidgets.QLabel(name)
             lbl.setToolTip(tip)
@@ -2276,17 +2278,21 @@ class PosTab(QtWidgets.QWidget):
         self.show_result()
 
     def exact_position(self, quiet: bool = True):
-        """The exact antenna position (lat, lon, h) or None."""
-        from . import radar
+        """The exact antenna position (lat, lon, h above the ellipsoid) or None."""
+        from . import geoid, radar
         try:
-            return radar.parse_position(self.exact.text())
+            p = radar.parse_position(self.exact.text())
+            if p is not None and self.exact_level.currentIndex() == 0:
+                p = (p[0], p[1], geoid.above_ellipsoid(*p))
+            return p
         except ValueError as e:
             if not quiet:
                 self.main.log(f"exact position invalid: {e}")
             return None
 
-    def _exact_changed(self):
+    def _exact_changed(self, *_):
         self.main.settings.setValue("position/exact", self.exact.text().strip())
+        self.main.settings.setValue("position/exact_level", self.exact_level.currentIndex())
         self.exact_position(quiet=False)
         if self.solutions:
             self._draw_radar()
@@ -2326,7 +2332,8 @@ class PosTab(QtWidgets.QWidget):
             f"<span style='font-size:15pt'><b>{z['lat']:.6f}° N &nbsp; {z['lon']:.6f}° E"
             f"</b></span>",
             f"<span style='font-size:13pt'>Locator <b>{z['locator']}</b> &nbsp; height "
-            f"{z['height']:.0f} m (ellipsoid)</span>",
+            f"<b>{z['height_msl']:.0f} m</b> above sea level ({z['height']:.0f} m above "
+            f"the ellipsoid)</span>",
             f"Mean over {z['epochs']} epochs, satellites "
             f"{', '.join(_sid_text(p) for p in z['satellites'])}",
             self._isb_text(),
@@ -2349,7 +2356,7 @@ class PosTab(QtWidgets.QWidget):
         lines.append(self._draw_radar())
         self.text.setText("<br>".join(x for x in lines if x))
         self.main.log(f"Position: {z['lat']:.6f}° {z['lon']:.6f}° {z['locator']}, "
-                      f"height {z['height']:.0f} m, PDOP {d['pdop']:.1f}")
+                      f"height {z['height_msl']:.0f} m above sea level, PDOP {d['pdop']:.1f}")
         # sky view
         mid = self.solutions[len(self.solutions) // 2]
         _sky(self.p_sky, {_sid_text(p): (az, el, "#1f77b4" if p in mid.sats else "#d62728")
@@ -2420,7 +2427,8 @@ def _live_text(z: dict) -> str:
             f"<span style='font-size:15pt{'; color:' + grey if stale else ''}'><b>"
             f"{s['lat']:.6f}° N &nbsp; {s['lon']:.6f}° E</b></span>",
             f"<span style='font-size:13pt'>Locator <b>{s['locator']}</b> &nbsp; height "
-            f"{s['height']:.0f} m &nbsp; <b>{s['time_utc']} UTC</b></span>",
+            f"<b>{s['height_msl']:.0f} m</b> above sea level ({s['height']:.0f} m above the "
+            f"ellipsoid) &nbsp; <b>{s['time_utc']} UTC</b></span>",
             f"{len(s['satellites'])} satellites "
             f"({', '.join(s.get('names') or map(str, s['satellites']))}) · "
             f"PDOP {d['pdop']:.1f} · HDOP {d['hdop']:.1f} · residuals {s['rms']:.1f} m"

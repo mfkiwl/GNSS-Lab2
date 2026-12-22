@@ -938,3 +938,23 @@ def test_gui_step_tabs_show_both_hackrfs(app, tmp_path):
     systems = {log.item(i, 1).text() for i in range(log.rowCount())}
     assert {"GPS", "GPS (B)"} <= systems
     w.close()
+
+
+def test_gui_exact_position_height_reference(app, tmp_path):
+    """The entered height counts from sea level (default) or from the ellipsoid."""
+    from PySide6 import QtCore
+    from gnsslab import geoid
+    from gnsslab.gui import MainWindow
+    settings = QtCore.QSettings(str(tmp_path / "h.ini"), QtCore.QSettings.IniFormat)
+    w = MainWindow(settings)
+    p = w.pos_tab
+    assert p.exact_position() is None
+    p.exact.setText("50.5, 7.25, 120")
+    n = geoid.geoid_height(50.5, 7.25)
+    assert n > 40 and p.exact_position() == (50.5, 7.25, 120.0 + n)
+    p.exact_level.setCurrentIndex(1)
+    assert p.exact_position() == (50.5, 7.25, 120.0)
+    w.close()
+    w = MainWindow(settings)                                # remembered
+    assert w.pos_tab.exact_position() == (50.5, 7.25, 120.0)
+    w.close()

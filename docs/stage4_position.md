@@ -102,7 +102,8 @@ Doppler check: all 5 satellites −544.1 ± 0.1 Hz → crystal +0.345 ppm
   window towards SW/W/NW. PDOP 3.7 is decent for that.
 * **Height:** the height above the ellipsoid contains the geoid undulation,
   about +47 m on the Lower Rhine. 100 m above the ellipsoid therefore means
-  about 53 m above sea level, with a spread of ±11 m.
+  about 53 m above sea level, with a spread of ±11 m. Since December 2026 the
+  program shows both heights (see *Heights* below).
 * **Residuals:** with 5 satellites and 4 unknowns there is only one redundant
   measurement. All residuals therefore move together and pass through zero at
   the same time.
@@ -184,3 +185,18 @@ of the first bit for the generator.
   solve. The position is correct to < 5 m, clock drift and Doppler check give
   the configured crystal error of 0.5 ppm to 0.01 ppm, all checks pass. The
   same also runs via the command line.
+
+## Heights
+
+GNSS gives the height above the WGS 84 ellipsoid, maps and phones the one above sea
+level. The two differ by the geoid height, −107 to +85 m depending on the place.
+`geoid.py` converts anywhere on Earth without internet, with the public domain model
+EGM96 of the NGA (grid of 0.25°, `data/geoid`, 0.7 MB).
+
+* Tabs 5 and 6 and the command line show both heights; saved results contain `height`
+  (ellipsoid) and `height_msl` (sea level).
+* For the *Exact position* one selects what its height refers to. Default: above sea
+  level. **Whoever had entered a height above the ellipsoid before has to switch once.**
+* Check against published examples (MathWorks, GeographicLib) in North America, Africa
+  and the Middle East: 0 to 7 cm difference. National height systems differ from EGM96 by
+  up to a metre or so, more in a few places – well below the scatter of the fixes.

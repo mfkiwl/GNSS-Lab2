@@ -41,6 +41,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from . import geoid
 from . import navigation as nav
 from .constants import C, CODES_PER_BIT
 
@@ -1132,6 +1133,7 @@ def summary(solutions: Sequence[Solution], reference: Optional[str] = REFERENCE_
         "epochs": len(solutions),
         "ecef": [float(v) for v in mean],
         "lat": lat, "lon": lon, "height": h,
+        "height_msl": geoid.above_sea_level(lat, lon, h),
         "locator": maidenhead(lat, lon, 8),
         "spread_m": {"east": float(enu[:, 0].std()), "north": float(enu[:, 1].std()),
                      "up": float(enu[:, 2].std())},

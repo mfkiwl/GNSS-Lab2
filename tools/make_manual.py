@@ -292,6 +292,9 @@ gnsslab live --system both                      # live with the HackRF"""))
     a("<p>Computes positions over the recording: latitude, longitude, height, "
       "Maidenhead locator, DOP, sky view, residuals, velocity, receiver clock and a "
       "plausibility check against the reference locator (setting <i>reference</i>). "
+      "The height is shown above sea level and above the ellipsoid (geoid model EGM96, "
+      "worldwide). With an <i>exact position</i> the radar view shows the deviation; "
+      "beside it one selects what its height refers to. "
       "Solver: Kalman filter with carrier smoothing (default) or single epochs.</p>")
     a(figure(shots, "tab5_position.png", "Tab 5: position"))
     a(PAGE + "<h3>Tab 6 · Live</h3>")

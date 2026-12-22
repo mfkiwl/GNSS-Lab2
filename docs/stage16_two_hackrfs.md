@@ -522,6 +522,5 @@ real carrier slips worse. What helps is a second satellite high in the sky.
 
 **Height against the exact position in the window.** It showed +57 to +74 m although the
 height was right to some metres: the entered height was one above sea level, the program
-expects it above the ellipsoid (geoid height on the Lower Rhine about +47 m). The field
-*Exact position* now also takes the sum, e.g. `40+47`, and when the fixes are good in the
-plane but all at another height the radar view points to this mix-up.
+expected it above the ellipsoid. It now converts by itself
+([stage 4](stage4_position.md#heights)).

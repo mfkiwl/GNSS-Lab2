@@ -48,6 +48,7 @@ import numpy as np
 from . import almanac as alm_mod
 from . import satstatus
 from . import estimation as es
+from . import geoid
 from . import guard as gd
 from . import hackrf
 from . import inav
@@ -3293,7 +3294,8 @@ class LiveReceiver:
             la, lo, h = last.lla
             week = self._week()
             z["solution"] = {
-                "lat": la, "lon": lo, "height": h, "locator": po.maidenhead(la, lo, 8),
+                "lat": la, "lon": lo, "height": h,
+                "height_msl": geoid.above_sea_level(la, lo, h), "locator": po.maidenhead(la, lo, 8),
                 "satellites": last.sats, "dop": last.dop, "rms": last.rms,
                 "rejected": last.rejected,
                 "gps_time": nv.gps_time_text(week, last.t_gps),
