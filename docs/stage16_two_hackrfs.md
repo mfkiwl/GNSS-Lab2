@@ -363,4 +363,21 @@ the second before again, and left out a second at the next one. Now:
 
 Checked with a replay of the recording of 21 December in real time (130 s), the second
 stream delayed by 0, 0.5 and 0.98 s: tied each time, no epoch twice, none left out
-(delayed: steps of 0.7–1.35 s). **Not yet seen live.**
+(delayed: steps of 0.7–1.35 s). Confirmed live the same day, see below.
+
+## Second live run 22 December 2026 (after the fix)
+
+13:59, 600 s, same bands and antennas as at noon. Nothing dropped, compute load 21 %
+of one core, tie at 60.0 s (5 epochs, spread 0.7 m), first position after 60.8 s.
+
+* **Epochs:** 539 solutions, 539 different epochs, none left out; steps 0.75–1.25 s.
+* **Position:** 6–11 satellites, PDOP 2.6 (median). Horizontal error against the mean
+  of long earlier runs 8.7 m (median), 95 % below 26 m, largest 28 m.
+* **Guard:** normal, no finding; the same satellites on two bands agreed throughout.
+
+**Open: the height wandered.** Between about 160 and 200 s it fell from about 100 m to
+43 m and was back after half a minute. During that time the filter rejected G29 on both
+bands (innovation −22 to −33 m), although it was the strongest satellite and L1 and
+L2C agreed on it; E28 and E31 were rejected in turn. The guard stayed normal.
+Possibly reflections at the window pulled the filter away and it then shut out the good
+satellite; not yet investigated.
