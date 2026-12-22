@@ -441,8 +441,10 @@ stream and going on alone are checked by test only (a constant delay also by rep
 * **Display:** tab 6 shows the satellites of both devices, the tie and the guard; tab 5
   position, sky and curves.
 
-**Open: tabs 2, 3 and 4 show only the first HackRF.** Search, tracking and navigation data
-of the second one are missing there.
+In this run tabs 2, 3 and 4 showed only the first HackRF. **Since then they show both:**
+satellites of the second one follow in the tables and curves, marked (B), and can be chosen
+like the others; tab 2 says what each device is searching. Checked with the recordings of
+21 December replayed in the interface, not yet in a live run.
 
 A first run at 17:29 does not count for the display: the test script stopped the whole
 program four times for about 8 s. It did show real gaps in both streams at once. The

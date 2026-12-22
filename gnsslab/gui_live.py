@@ -123,9 +123,11 @@ class SearchPanel(LivePanel):
         names = g.SYSTEM_NAMES
         count = {s: sum(1 for r in rows if r["state"] == s)
                  for s in ("tracked", "below the horizon", "not found")}
-        now = (f"searching {names[d['running']]} for {d['running_s']:.0f} s"
-               if d["running"] else f"next search in {d['next_s']:.0f} s"
-               if not z.get("finished") else "run finished")
+        now = " · ".join(
+            ("second HackRF: " if i else "")
+            + (f"searching {names[x['running']]} for {x['running_s']:.0f} s"
+               if x["running"] else f"next search in {x['next_s']:.0f} s")
+            for i, x in enumerate(d["devices"])) if not z.get("finished") else "run finished"
         self.summary.setText(
             f"<b>{d['tracked']} satellites tracked</b> · {now} · {len(d['log'])} searches · "
             f"{count['not found']} not found, {count['below the horizon']} left out below "
@@ -135,12 +137,17 @@ class SearchPanel(LivePanel):
         if systems:
             bars = [r for r in rows if r["significance"] is not None and r["system"] in systems]
             if bars:
+                # the same system on both HackRFs: the bar of the second one narrower, in front
+                both = set(d["devices"][0]["systems"])
                 self.p_bars.addItem(pg.BarGraphItem(
                     x=[g._bar_x(r["system"], r["prn"], systems) for r in bars],
-                    height=[r["significance"] for r in bars], width=0.7, pens=[None] * len(bars),
+                    height=[r["significance"] for r in bars],
+                    width=[0.35 if r.get("device") and r["system"] in both else 0.7
+                           for r in bars], pens=[None] * len(bars),
                     brushes=[pg.mkBrush(self.BARS.get(r["state"], "#9a9a9a")) for r in bars]))
-            self.p_bars.addItem(pg.InfiniteLine(pos=d["threshold"], angle=0,
-                                                pen=pg.mkPen("r", style=QtCore.Qt.DashLine)))
+            for level in {x["threshold"] for x in d["devices"]}:
+                self.p_bars.addItem(pg.InfiniteLine(
+                    pos=level, angle=0, pen=pg.mkPen("r", style=QtCore.Qt.DashLine)))
             ticks, dividers = g._bar_ticks(systems)
             self.p_bars.getAxis("bottom").setTicks([ticks])
             for x in dividers:
@@ -154,7 +161,8 @@ class SearchPanel(LivePanel):
                                  f"{r['age_s']:.0f} s ago"), mark.get(r["state"]))
                                for r in rows], [r["sid"] for r in rows], left=(1, 5))
         log = d["log"][::-1]
-        self.fill(self.log, [((f"{x['t']:.0f}", names.get(x["system"], x["system"]),
+        self.fill(self.log, [((f"{x['t']:.0f}", names.get(x["system"], x["system"])
+                               + (" (B)" if x.get("device") else ""),
                                "/".join(map(str, x["stages"])) + " ms", x["prns"], x["skipped"],
                                f"{x['compute_time']:.1f}", ", ".join(x["found"]) or "none"), None)
                              for x in log], list(range(len(log))), left=(1, 6))
@@ -283,7 +291,8 @@ class NavPanel(LivePanel):
         sids = [c["sid"] for c in chans]
         if self.sid not in sids:
             self.sid = d["sid"]
-        states = {k["prn"]: k["state"] for k in z["channels"]}
+        states = {k["prn"] + (livedetail.DEVICE_B if k.get("device") else 0): k["state"]
+                  for k in z["channels"]}
         rows = []
         for c in chans:
             when = "–" if c["time_s"] is None else \

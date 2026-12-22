@@ -870,3 +870,65 @@ def test_gui_live_second_hackrf(app, tmp_path):
     log = w.log_view.toPlainText()
     assert "Second recording:" in log and "B: satellite search" in log
     w.close()
+
+
+def test_gui_step_tabs_show_both_hackrfs(app, tmp_path):
+    """Stage 16: tabs 2-4 list the satellites of the second HackRF too, marked (B) –
+    also when both receive the same satellite – and each can be chosen."""
+    from PySide6 import QtCore
+    from gnsslab import gui, livedetail
+    from gnsslab import position as po
+    f = po.maidenhead_square("JO31jf")
+    sz, _ = po.scenario_from_orbits(f["lat"], f["lon"], 75.0, 300626.0, 25.0, fs=2e6,
+                                    max_sats=5, ppm=0.5, seed=4)
+    path = str(tmp_path / "live.bin")
+    generate_file(path, sz, 25.0)
+    w = gui.MainWindow(QtCore.QSettings(str(tmp_path / "test.ini"), QtCore.QSettings.IniFormat))
+    w.file.setText(path)
+    w.file_changed()
+    w.fs.setValue(2.0)
+    lt, lp = w.live_tab, w.live_panels
+    lt.source.setCurrentIndex(2)
+    lt.systems.setCurrentIndex([tuple(s) for _, s in lt.SYSTEMS].index(("gps",)))
+    lt.second_on.setChecked(True)
+    lt.second_systems.setCurrentIndex(
+        [tuple(s) for _, s in gui.SECOND_SYSTEMS].index(("gps", "galileo")))
+    lt.second_file.setText(path)
+    w.tabs.setCurrentWidget(w.track_tab)
+    lt.start()
+    rx = lt.worker.rx
+    table, chosen, t0, drawn = lp.panels["tracking"].table, None, time.time(), False
+    lp.panels["tracking"].subtabs.setCurrentIndex(1)
+    while lt.worker is not None and time.time() - t0 < 180:
+        app.processEvents()
+        time.sleep(0.01)
+        names = [table.item(i, 0).text() for i in range(table.rowCount())]
+        if chosen is None and any(n.endswith("(B)") for n in names):
+            row = max(i for i, n in enumerate(names) if n.endswith("(B)"))
+            table.selectRow(row)
+            chosen = table.item(row, 0).data(QtCore.Qt.UserRole)
+        tr = lp.details.get("tracking", {})
+        if chosen and tr.get("sid") == chosen and tr["track"] is not None:
+            drawn = True
+            assert tr["track"].prn == rx.partner.channels[chosen - livedetail.DEVICE_B].tracker.prn
+    for _ in range(10):
+        app.processEvents()
+    assert lt.worker is None and drawn
+    assert "ERROR" not in w.log_view.toPlainText()
+    p = lp.panels
+    a, b = len(rx.channels), len(rx.partner.channels)
+    assert a >= 4 and b >= 4 and set(rx.channels) & set(rx.partner.channels)
+    for name in ("tracking", "navigation"):
+        t = p[name].table
+        assert t.rowCount() == a + b
+        assert sum(t.item(i, 0).text().endswith("(B)") for i in range(a + b)) == b
+        assert all(t.item(i, 1).text() for i in range(a + b))    # state of its own device
+    assert p["tracking"].sid == chosen
+    t = p["search"].table
+    tracked = [t.item(i, 0).text() for i in range(t.rowCount()) if t.item(i, 1).text() == "tracked"]
+    assert len(tracked) == a + b and sum(n.endswith("(B)") for n in tracked) == b
+    assert f"{a + b} satellites tracked" in p["search"].summary.text()
+    log = p["search"].log
+    systems = {log.item(i, 1).text() for i in range(log.rowCount())}
+    assert {"GPS", "GPS (B)"} <= systems
+    w.close()

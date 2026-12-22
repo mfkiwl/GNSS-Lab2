@@ -143,7 +143,7 @@ The **user interface** guides you through the stages in six tabs:
    plus the guard's traffic light and check table against jamming and spoofing.
 
 During a live run tabs 2–5 show their step of the running receiver on a page of their own
-(switch *Recording | Live*).
+(switch *Recording | Live*); satellites of a second HackRF are marked (B).
 
 *File → Generate test signal* creates a synthetic recording without any
 hardware. The program remembers its settings and the last file opened.

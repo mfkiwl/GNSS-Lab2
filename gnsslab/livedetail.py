@@ -21,6 +21,9 @@ STEP_S = 0.2                 # spacing of the time series
 PROMPT_S = 3.0               # prompt values of the selected channel
 MESSAGES_S = 60.0            # decoded messages shown
 POSITIONS = 600              # solutions shown (10 min)
+# stage 16: a satellite of the second HackRF is listed as sid + DEVICE_B – with the
+# same system on both devices one satellite appears twice
+DEVICE_B = 1_000_000
 
 
 def collect(rx, views, sid: Optional[int] = None) -> dict:
@@ -29,6 +32,24 @@ def collect(rx, views, sid: Optional[int] = None) -> dict:
             "position": position}
     return {v: make[v](rx, sid) if v in ("tracking", "navigation") else make[v](rx)
             for v in views}
+
+
+def _both(rx, sid: Optional[int], view) -> dict:
+    """view(receiver, sid) of this receiver and of the second HackRF (stage 16) in
+    one: the channels of the second one follow, marked (B). The chosen satellite is
+    looked up on its own device, the first one of the first device otherwise."""
+    of_b = sid is not None and sid >= DEVICE_B
+    a = view(rx, None if of_b else sid)
+    if rx.partner is None:
+        return a
+    b = view(rx.partner, sid - DEVICE_B if of_b else None)
+    for c in b["channels"]:
+        c["sid"] += DEVICE_B
+        c["name"] += " (B)"
+    if b["sid"] is not None:
+        b["sid"] += DEVICE_B
+    use = b if b["sid"] is not None and (b["sid"] == sid or a["sid"] is None) else a
+    return dict(use, channels=a["channels"] + b["channels"])
 
 
 # ---- tab 2: satellite search ------------------------------------------------
@@ -55,6 +76,21 @@ def remember_skipped(rx, system: str, prns) -> None:
 
 
 def search(rx) -> dict:
+    """Both HackRFs in one (stage 16); "devices": what each one is doing."""
+    a = _search(rx)
+    if rx.partner is None:
+        return dict(a, devices=[a])
+    b = _search(rx.partner)
+    for r in b["rows"]:
+        r.update(sid=r["sid"] + DEVICE_B, name=r["name"] + " (B)", device=1)
+    log = [dict(x, device=1) for x in b["log"]]
+    return dict(a, rows=a["rows"] + b["rows"], devices=[a, b],
+                log=sorted(a["log"] + log, key=lambda x: x["t"]),
+                systems=a["systems"] + [s for s in b["systems"] if s not in a["systems"]],
+                tracked=a["tracked"] + b["tracked"])
+
+
+def _search(rx) -> dict:
     now = rx.ring.end / rx.fs
     rows = []
     for sid, c in rx.search_seen.items():
@@ -91,6 +127,10 @@ def _mean(x: np.ndarray, step: int) -> np.ndarray:
 
 
 def tracking(rx, sid: Optional[int] = None) -> dict:
+    return _both(rx, sid, _tracking)
+
+
+def _tracking(rx, sid: Optional[int] = None) -> dict:
     out = []
     for key, lc in sorted(rx.channels.items()):
         v = lc.tracker
@@ -178,6 +218,10 @@ def _plain(fields: Optional[dict]) -> Dict[str, object]:
 
 
 def navigation(rx, sid: Optional[int] = None) -> dict:
+    return _both(rx, sid, _navigation)
+
+
+def _navigation(rx, sid: Optional[int] = None) -> dict:
     now = rx.ring.end / rx.fs
     if sid not in rx.channels:
         sid = min(rx.channels, default=None)
