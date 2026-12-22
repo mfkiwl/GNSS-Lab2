@@ -787,10 +787,18 @@ def test_satellites_given_up_just_before_the_gap_are_searched_too():
     known = next(iter(rx.channels))
     rx._recent_losses = [{"sid": po.sat_id("b2a", 32), "t": 99.9}, {"sid": known, "t": 97.0},
                          {"sid": po.sat_id("e5a", 9), "t": 80.0}]      # long ago: not this gap
+    # two HackRFs: after samples that nobody counted their tie has to be confirmed
+    unsure = []
+    rx.tie, rx._gap_dropped = SimpleNamespace(suspend=lambda: unsure.append(1)), 0
+    rx.source = SimpleNamespace(dropped=0)
     rx._gap_start(100.0, [], "test")
+    assert unsure == [1]
     assert sorted(x["sid"] for x in rx._reacq) == sorted(
         [po.sat_id("e5a", p) for p in (1, 2, 3)] + [po.sat_id("b2a", 32)])
     assert rx._recent_losses == [] and not rx.channels
+    rx.source.dropped = 1000                         # counted: the time goes on unchanged
+    rx._gap_start(200.0, [], "test")
+    assert unsure == [1]
 
 
 def test_details_for_the_interface(live_file):

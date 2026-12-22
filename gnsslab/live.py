@@ -1349,7 +1349,8 @@ class LiveReceiver:
         self._next_release = 0.0
         self.gps_offset_hz: Optional[float] = None  # from the last reliable GPS search
         self.partner: Optional["LiveReceiver"] = None   # stage 16: second HackRF
-        self.tie = None                                 # twodev.LiveTie
+        self.tie = None                                 # twodev.LiveTie (both share it)
+        self._gap_dropped = 0                           # source.dropped at the last gap
         if self._b1i_note:
             self.report(self._b1i_note)
         if self.cached:
@@ -1364,7 +1365,7 @@ class LiveReceiver:
         from . import twodev
         self.partner = partner
         partner.par.positioning = False
-        self.tie = twodev.LiveTie(sync=sync, guess_s=guess_s)
+        self.tie = partner.tie = twodev.LiveTie(sync=sync, guess_s=guess_s)
 
     def report(self, text: str) -> None:
         if self.par.label:
@@ -2113,6 +2114,11 @@ class LiveReceiver:
                     f"re-acquiring all {len(entries)} satellites at the known Doppler")
         self._reacq.extend(entries)
         self.estimator.restart()                 # its clock and smoothing are from before
+        if self.tie is not None and self.source.dropped == self._gap_dropped:
+            # samples that nobody counted: the other HackRF may notice it seconds later,
+            # and with its old time marks the height was 500 m off (replay 22 Dec 2026)
+            self.tie.suspend()
+        self._gap_dropped = self.source.dropped
         if self.guard:
             self.guard.data_gap(t, [x["sid"] for x in entries], how)
 
@@ -2967,7 +2973,7 @@ class LiveReceiver:
     def _partner_end(self) -> Optional[float]:
         """Newest sample of the second HackRF in the samples of this one (None
         until the two are tied)."""
-        if not self.tie.ready:
+        if not self.tie.usable:
             return None
         t_b = self.partner.ring.end / self.partner.fs
         return (t_b - self.tie.tie.delta0_s) / (1.0 + self.tie.tie.rate) * self.fs
@@ -2993,12 +2999,12 @@ class LiveReceiver:
         corr = po.Corrections(ionosphere=self.par.ionosphere,
                               troposphere=self.par.troposphere, iono_params=self.iono,
                               isb=self.par.isb)
-        was = self.tie.ready
+        was = self.tie.usable
         note = self.tie.update(chans, other, s, self.fs, self.partner.fs, corr,
                                self.par.mask_deg)
         if note:
             self.report(note)
-        if not (was and self.tie.ready):
+        if not (was and self.tie.usable):
             return chans            # just tied: joint from the next epoch, which waits for B
         return twodev.joint_channels(chans, other, self.tie.tie, self.fs, self.partner.fs)
 
@@ -3250,7 +3256,7 @@ class LiveReceiver:
                 for _, lc in sorted(self.partner.channels.items())]
                if self.partner is not None else []),
             "tie": None if self.tie is None or self.tie.tie is None else
-            dict(text=self.tie.tie.text(), ready=self.tie.ready,
+            dict(text=self.tie.tie.text(), ready=self.tie.usable,
                  delta0_ms=self.tie.tie.delta0_s * 1e3, rate_ppm=self.tie.tie.rate_ppm,
                  restarts=self.tie.restarts),
             "lost": dict(self.lost),

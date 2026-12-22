@@ -298,7 +298,7 @@ def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
             self.ring = SimpleNamespace(end=0)
             self.par = live.LiveParams(fs=fs)
             self.source = SimpleNamespace(time_reliable=False)
-            self.tie = SimpleNamespace(tie=tie, ready=True, points=[1],
+            self.tie = SimpleNamespace(tie=tie, ready=True, usable=True, points=[1],
                                        expected=tie.delta, update=lambda *a: None)
             self.partner = SimpleNamespace(
                 ring=SimpleNamespace(end=0), fs=fs, source=self.source,
@@ -349,3 +349,50 @@ def test_carrier_stays_with_the_code_when_the_tie_is_refitted(move_m):
     carrier = -(new.phase(t * fs) - old.phase(t * fs)) * k.wavelength
     assert code == pytest.approx(-move_m, abs=0.01)
     assert carrier == pytest.approx(code, abs=0.01)
+
+
+def _live_tie(monkeypatch, delta):
+    """LiveTie fed with the values delta(t) [s] instead of satellites."""
+    from gnsslab import twodev as td
+    monkeypatch.setattr(td, "tie_epoch", lambda ca, cb, s, *a, **k:
+                        None if delta(s) is None else (delta(s), 1.0))
+    tie = td.LiveTie()
+
+    def epoch(t):
+        note = tie.update([], [], float(t), 1.0, 1.0)
+        return note, tie.usable
+    return tie, epoch
+
+
+@pytest.mark.parametrize("jump, before", [(1.5e-6, 13), (-0.1, 13), (-0.1, 60), (6.5, 7)])
+def test_live_tie_back_soon_after_a_jump(monkeypatch, jump, before):
+    """Values after a gap were fitted together with the old ones: a line that fits
+    neither, and no tie until the old ones were 60 s old (replay 22 Dec 2026)."""
+    rng = np.random.default_rng(2)
+    rate = -0.235e-6
+    noise = rng.normal(0, 5.0 / C, 200)
+    tie, epoch = _live_tie(monkeypatch, lambda t: 1e-5 + rate * t + noise[int(t)]
+                           + (jump if t >= before else 0.0))
+    for t in range(before):
+        note, usable = epoch(t)
+    assert usable and tie.restarts == 0
+    tie.suspend()                                               # the receiver noticed a gap
+    assert not tie.usable
+    used = [epoch(t)[1] for t in range(before, before + 20)]
+    assert used.index(True) == 4 and all(used[4:]) and tie.restarts == 1
+    t = before + 19
+    assert abs(tie.tie.delta(t) - (1e-5 + rate * t + jump)) * C < 15.0
+
+
+def test_live_tie_single_values_off_and_a_gap_without_a_jump(monkeypatch):
+    bad = {20: 200.0, 30: -400.0, 31: 300.0}                    # [m]
+    tie, epoch = _live_tie(monkeypatch, lambda t: None if t == 40 else
+                           1e-5 + bad.get(int(t), 0.0) / C)
+    used = {}
+    for t in range(50):
+        if t == 40:
+            tie.suspend()
+        used[t] = epoch(t)[1]
+    assert tie.restarts == 0 and abs(tie.tie.delta0_s - 1e-5) * C < 0.1
+    # one value off the line is ignored, two in a row or a gap are waited out
+    assert [t for t in used if t > 5 and not used[t]] == [31, 40]

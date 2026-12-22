@@ -475,8 +475,20 @@ differently in each 1.5 s. If that is not clear, the receiver waits for the mess
 Replay of the recordings with 6.5 s cut out of both: length found as 6500.00 ms, position
 within 8 m horizontally (before: 15 km).
 
-Open: after such a gap the tie of the second HackRF can take up to a minute to return (four
-satellites with PDOP 22 determine it poorly). The corrections have not met a real gap yet.
+**Tie after such a gap.** It did not come back within the replay (up to a minute). The new
+values were steady to a few metres from the first second, but they were fitted together
+with the old ones into a line that fits neither, and that switched off the detection of
+the jump. The tie jumps even if both streams lose the same length: the crystals drift apart
+in the meantime (6.5 s at 0.24 ppm: 460 m). Now values off the line are kept apart, and
+three in a row that agree with each other start the tie afresh.
+
+The two devices may also notice the gap at different times. Until the second one did, its
+old time marks went into the position (up to 500 m in height for five seconds). Now the
+tie is not used after a gap of unknown length until an epoch confirms it or it has started
+afresh. Two replays, both streams 6.5 s short and one of them 0.1 s more: joint position
+again 4.3 and 5.0 s after the second HackRF had its time marks.
+
+These corrections have not met a real gap yet.
 
 ## Live run in the interface after these changes (22 December 2026, 21:28)
 
@@ -491,7 +503,7 @@ satellites with PDOP 22 determine it poorly). The corrections have not met a rea
 * The first six positions, five satellites with PDOP 29, were up to 142 m off
   horizontally and 195 m in height; right from the sixth satellite on.
 * The height was up to some 65 m too low around 400 s, with PDOP 4.6 (see below).
-* No data gap occurred: the two corrections above remain tested by replay only.
+* No data gap occurred: the corrections above remain tested by replay only.
 * With three systems the labels under the bars of tab 2 overlapped; corrected afterwards.
 
 **The height error around 400 s comes from the range of G08, not from the filter's

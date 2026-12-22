@@ -273,15 +273,23 @@ class LiveTie:
     """The tie while both HackRFs run (live): one epoch value per position
     epoch, a line through the last `window_s` seconds.
 
-    A data gap of one stream shifts its sample count by the gap length, and with
-    it Δ. When the newest values all leave the line by more than SPREAD_OK_M,
-    the tie starts afresh from them (and reports it)."""
+    A data gap shifts Δ: by its length if one stream lost samples, by the crystal
+    difference over it if both did (6.5 s · 0.24 ppm: 460 m). Values off the line
+    by more than SPREAD_OK_M are therefore kept apart (`suspects`) – fitted together
+    with the old ones they would bend the line, which then fits neither (replay
+    22 Dec 2026: not tied again for up to 60 s). When `jump_points` of them in a row
+    agree with each other, the tie starts afresh from them (and reports it).
+
+    suspend(): a receiver noticed samples missing. The tie is not used until an
+    epoch confirms it or it has started afresh."""
 
     def __init__(self, sync: bool = False, guess_s: float = 0.0, window_s: float = WINDOW_S,
                  min_points: int = 5, jump_points: int = 3):
         self.sync, self.guess, self.window_s = sync, guess_s, window_s
         self.min_points, self.jump_points = min_points, jump_points
         self.points: List[Tuple[float, float]] = []
+        self.suspects: List[Tuple[float, float]] = []        # values in a row off the line
+        self.suspended = False
         self.tie: Optional[Tie] = None
         self.restarts = 0
         self.last_note: Optional[str] = None
@@ -290,8 +298,20 @@ class LiveTie:
     def ready(self) -> bool:
         return self.tie is not None and self.tie.epochs >= self.min_points and self.tie.fits
 
+    @property
+    def usable(self) -> bool:
+        """Good enough for a joint position now; a single value off the line (weak
+        geometry) does not count, two in a row do."""
+        return self.ready and not self.suspended and len(self.suspects) < 2
+
+    def suspend(self) -> None:
+        self.suspended = True
+        self.suspects = []
+
     def expected(self, t_a: float) -> float:
         """Δ at t_a [s] as known so far (tie, last value or start guess)."""
+        if self.suspects:
+            return self.suspects[-1][1]
         if self.tie is not None:
             return self.tie.delta(t_a)
         return self.points[-1][1] if self.points else self.guess
@@ -303,19 +323,24 @@ class LiveTie:
         z = tie_epoch(chans_a, chans_b, s_a, fs_a, fs_b, self.expected(t_a), corr, mask_deg)
         if z is None:
             return None
-        was = self.ready
-        self.points.append((t_a, z[0]))
+        was, note = self.ready, None
+        known = self.tie is not None and self.tie.epochs >= self.min_points and self.tie.fits
+        if known and abs(z[0] - self.tie.delta(t_a)) * C > SPREAD_OK_M:
+            self.suspects.append((t_a, z[0]))
+            new = self.suspects[-self.jump_points:]
+            level = [d - self.tie.rate * t for t, d in new]          # the crystals go on
+            if len(new) < self.jump_points or (max(level) - min(level)) * C > SPREAD_OK_M:
+                return None
+            jump = (z[0] - self.tie.delta(t_a)) * 1e3
+            self.points = new
+            self.restarts += 1
+            note = (f"second HackRF: time tie jumped by {jump:+.3f} ms (data gap?) – "
+                    f"tied afresh")
+        else:
+            self.points.append((t_a, z[0]))
+        self.suspects = []
+        self.suspended = False
         self.points = [p for p in self.points if p[0] >= t_a - self.window_s]
-        note = None
-        if self.tie is not None and self.tie.epochs >= self.min_points and self.tie.fits:
-            far = [abs(d - self.tie.delta(t)) * C > SPREAD_OK_M
-                   for t, d in self.points[-self.jump_points:]]
-            if len(far) == self.jump_points and all(far):
-                jump = (self.points[-1][1] - self.tie.delta(t_a)) * 1e3
-                self.points = self.points[-self.jump_points:]
-                self.restarts += 1
-                note = (f"second HackRF: time tie jumped by {jump:+.3f} ms (data gap of one "
-                        f"stream?) – tied afresh")
         self.tie = fit(self.points, self.sync)
         if note is None and self.ready and not was:
             note = self.tie.text()
