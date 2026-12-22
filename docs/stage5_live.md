@@ -160,6 +160,8 @@ gnsslab live --file ~/gps_l1_60s.bin --speed 0   # as fast as possible
 
 A status line appears every second:
 
+(The position is replaced by the centre of the locator square.)
+
 ```
   45.0 s | -34 dBFS | load 41 % | channels 18*(36) 26*(35) 28*(31) 29(33) 31*(36) 32*(35) | 51.2292° 6.7917° 118 m JO31jf PDOP 3.7 14:55:43 UTC
 ```

@@ -75,6 +75,8 @@ two paths are independent of each other.
 
 ## Result with `gps_l1_60s.bin` (60 s, 09.12.2026, 14:55 UTC)
 
+(The position is replaced by the centre of the locator square.)
+
 ```
 Position (mean over 59 epochs):
   latitude 51.2292°  longitude 6.7917°  height 99.8 m above the ellipsoid
