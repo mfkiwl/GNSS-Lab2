@@ -304,7 +304,7 @@ the live path then showed the check evaluated 62 times – but with the range on
 live, only about 0.25 s of tracking lie beyond an epoch, and the range rate needs
 ±0.5 s. Both bands are now compared at the same moment 0.55 s before the end of
 the data (replay of 300 s: 244 evaluations, range within 3 m, range rate within
-0.6 m/s). Still to do: a live run in the daytime.
+0.6 m/s). Seen live on 22 December 2026, see the end of this page.
 
 ## Doppler finding when the tie forms
 
@@ -324,5 +324,33 @@ direction stood out. Now the velocity solution gives the second HackRF's
 satellites a drift of their own (with at least two of them and two others; else
 it leaves them out), and the Doppler check takes the crystal per device. Replay of
 300 s afterwards: no finding, velocity 0.1–1.3 m/s at the start, 0.2 m/s on average.
-Not yet seen live.
+Live on 22 December 2026: see below.
 
+## Live run 22 December 2026
+
+12:01, 600 s, A on L2C (multi-band antenna), B on L1/E1 (old L1 antenna), nothing
+dropped, compute load 23 % of one core. First position after 45.8 s, tie at 51.0 s
+(5 epochs, spread 1.5 m, crystal difference −0.242 ppm; at the end −0.257 ppm,
+spread 3.9 m, remaining offset −3.3 m). 10–13 satellites once Galileo had joined
+(58 s; 6–7 before), PDOP 2.2–2.4, up to 4.9 towards the end after G15 was lost on both bands.
+
+* **Same satellite, two bands:** 549 evaluations, no finding. G10, G13, G25 and G32
+  on both bands, mostly two at a time. Range L1 − L2C from the saved residuals:
+  mean −1.8 to +0.8 m, spread (σ) 6.8–7.8 m, largest value 29 m (limit 40 m). The
+  range rate was compared (1.6 m/s in the last evaluation, limit 8 m/s); its course
+  over the run is not saved.
+* **Drift of the second HackRF:** no Doppler/orbit finding, neither after the tie nor
+  later (111 evaluations, one every five solutions). Speed of the fixed antenna
+  0.4–1.0 m/s in the 25 s around the tie and 0.34 m/s on average; the largest value,
+  1.2 m/s, was before the tie.
+* **Summary at the end of the run:** printed, and in `--json`; all evaluated checks
+  normal.
+
+This is one run without a finding, not a proof that the tie can never cause one. That
+the check reports a spoofer is still shown with synthetic signals only.
+
+**Open:** 90 of the 554 solutions have the same epoch as the one before (with other
+residuals), and 90 seconds have none – so 464 different epochs, and the evaluation
+counts above include the repeats. Earlier runs with two HackRFs show it too (2, 56 and
+1 repeats), the runs with one HackRF looked at do not. Probably the epoch follows the
+device whose data arrive last; not yet investigated.
