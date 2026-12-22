@@ -23,3 +23,6 @@ ergebnisse/
 .DS_Store
 !gnsslab/resources/*.png
 !docs/images/*.png
+
+# output of live runs: contains the exact position of the antenna
+logs/
