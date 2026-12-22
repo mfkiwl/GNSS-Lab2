@@ -290,7 +290,8 @@ class LiveTie:
     def ready(self) -> bool:
         return self.tie is not None and self.tie.epochs >= self.min_points and self.tie.fits
 
-    def _guess(self, t_a: float) -> float:
+    def expected(self, t_a: float) -> float:
+        """Δ at t_a [s] as known so far (tie, last value or start guess)."""
         if self.tie is not None:
             return self.tie.delta(t_a)
         return self.points[-1][1] if self.points else self.guess
@@ -299,7 +300,7 @@ class LiveTie:
                corr=None, mask_deg: float = 5.0) -> Optional[str]:
         """One epoch; returns a message when the tie is found, jumps or is lost."""
         t_a = s_a / fs_a
-        z = tie_epoch(chans_a, chans_b, s_a, fs_a, fs_b, self._guess(t_a), corr, mask_deg)
+        z = tie_epoch(chans_a, chans_b, s_a, fs_a, fs_b, self.expected(t_a), corr, mask_deg)
         if z is None:
             return None
         was = self.ready

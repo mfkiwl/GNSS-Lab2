@@ -277,3 +277,56 @@ def test_velocity_with_second_hackrf_off(scene):
     own = es.solve_velocity(sol, ephs, meas, rates, max_residual=1e9, device=prns[4:])
     assert np.linalg.norm(one[0]) > 3.0
     assert np.linalg.norm(own[0]) < 0.5
+
+
+@pytest.mark.parametrize("lag_s", [0.0, 0.3, 0.98, 2.4])
+def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
+    """Live, the position takes the newest signal of both HackRFs: every second one
+    epoch, none twice and none left out – also when the second stream arrives late,
+    unevenly or stops (live 22 Dec 2026: 90 of 554 epochs were solved twice)."""
+    from types import SimpleNamespace
+    from gnsslab import live
+    fs, block = 4e6, 200_000                    # 50 ms
+    tie = twodev.Tie(0.013, -2.5e-7, epochs=10, spread_m=1.0)
+    chan = lambda prn, end: po.Channel(prn, {}, np.array([0.0, float(end)]), None, 0, 0.0)
+    epochs = []
+
+    class A(live.LiveReceiver):
+        def __init__(self):                     # only what _position needs
+            self.fs, self.next_pos, self.iono = fs, 0, None
+            self.ring = SimpleNamespace(end=0)
+            self.par = live.LiveParams(fs=fs)
+            self.source = SimpleNamespace(time_reliable=False)
+            self.tie = SimpleNamespace(tie=tie, ready=True, points=[1],
+                                       expected=tie.delta, update=lambda *a: None)
+            self.partner = SimpleNamespace(
+                ring=SimpleNamespace(end=0), fs=fs, source=self.source,
+                _collect_channels=lambda: ([chan(2, self.partner.ring.end)], []))
+
+        def _share_time(self):
+            pass
+
+        def _collect_channels(self):
+            return [chan(1, self.ring.end)], []
+
+        def _solve(self, chans, without):
+            epochs.append((min(k.sample[-1] for k in chans) / fs, len(chans)))
+
+    rx = A()
+    rng = np.random.default_rng(1)
+    for i in range(1, 60 * 20):
+        rx.ring.end = i * block
+        t = i * 0.05
+        if t < 40:                              # then the second HackRF stops
+            late = lag_s + rng.uniform(0, 0.2)
+            rx.partner.ring.end = max(rx.partner.ring.end, int((t - late) / 0.05) * block)
+        rx._position()
+    t = np.array([e[0] for e in epochs])
+    step = np.diff(t[t > 1.0])
+    both = [e for e in epochs if 4 < e[0] < 36]
+    assert len(both) in (31, 32, 33) and all(n == 2 for _, n in both)
+    assert (step > 0.5).all()
+    before = np.diff(t[(t > 1.0) & (t < 36)])
+    assert before.max() < 1.2 and before.min() > 0.8
+    assert step.max() < 4.5                     # the stop: at most the waiting time more
+    assert epochs[-1][1] == 1 and epochs[-1][0] > 58

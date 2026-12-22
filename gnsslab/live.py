@@ -2910,21 +2910,46 @@ class LiveReceiver:
     def _position(self) -> None:
         if self.ring.end < self.next_pos:
             return
-        self.next_pos = self.ring.end + int(self.par.interval * self.fs)
+        step = int(self.par.interval * self.fs)
+        if not self.par.positioning:            # stage 16: second HackRF
+            self.next_pos = self.ring.end + step
+            self._share_time()                  # the first one collects the channels
+            return
+        end_b = self._partner_end() if self.partner is not None else None
+        join = self.partner is not None
+        if end_b is not None and end_b < self.next_pos:
+            if self.ring.end - end_b < self.PARTNER_WAIT_S * self.fs:
+                return                          # its signal for this epoch is on the way
+            join = False                        # it has stopped: go on alone
+        # waited for the second HackRF: the next epoch still follows after one interval
+        self.next_pos = (self.next_pos if end_b is not None and join
+                         and self.ring.end - self.next_pos < self.PARTNER_WAIT_S * self.fs
+                         else self.ring.end) + step
         self._share_time()
         chans, without = self._collect_channels()
-        if not self.par.positioning:            # stage 16: second HackRF
-            self.pos_channels = chans
-            return
-        if self.partner is not None:
+        if join:
             chans = self._join(chans)
         self._solve(chans, without)
+
+    #: the position waits this long for the signal of the second HackRF [s]
+    PARTNER_WAIT_S = 3.0
+
+    def _partner_end(self) -> Optional[float]:
+        """Newest sample of the second HackRF in the samples of this one (None
+        until the two are tied)."""
+        if not self.tie.ready:
+            return None
+        t_b = self.partner.ring.end / self.partner.fs
+        return (t_b - self.tie.tie.delta0_s) / (1.0 + self.tie.tie.rate) * self.fs
 
     def _join(self, chans: List[po.Channel]) -> List[po.Channel]:
         """Stage 16: the satellites of the second HackRF, tied to this one's time."""
         from . import twodev
-        other = [k for k in (self.partner.pos_channels or []) if k.prn not in
-                 {c.prn for c in chans}]
+        # collected now: a list the second HackRF had stored once per second could be
+        # a second old – the same epoch was then solved twice and the next one left
+        # out (22 Dec 2026: 90 of 554 solutions)
+        have = {c.prn for c in chans}
+        other = [k for k in self.partner._collect_channels()[0] if k.prn not in have]
         if not chans or not other:
             return chans
         s = min(k.sample[-1] for k in chans) - 0.25 * self.fs
@@ -2932,15 +2957,19 @@ class LiveReceiver:
                 and self.partner.source.time_reliable:
             # start guess: the computer clock at the first sample of each stream
             self.tie.guess = self.source.reference_time - self.partner.source.reference_time
+        # the epoch must lie in the signal of both: the second stream may arrive later
+        end_b = min(k.sample[-1] for k in other) / self.partner.fs - 0.25
+        s = min(s, (end_b - self.tie.expected(s / self.fs)) * self.fs)
         corr = po.Corrections(ionosphere=self.par.ionosphere,
                               troposphere=self.par.troposphere, iono_params=self.iono,
                               isb=self.par.isb)
+        was = self.tie.ready
         note = self.tie.update(chans, other, s, self.fs, self.partner.fs, corr,
                                self.par.mask_deg)
         if note:
             self.report(note)
-        if not self.tie.ready:
-            return chans
+        if not (was and self.tie.ready):
+            return chans            # just tied: joint from the next epoch, which waits for B
         return twodev.joint_channels(chans, other, self.tie.tie, self.fs, self.partner.fs)
 
     def _collect_channels(self) -> Tuple[List[po.Channel], List[int]]:

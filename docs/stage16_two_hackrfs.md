@@ -349,8 +349,18 @@ spread 3.9 m, remaining offset −3.3 m). 10–13 satellites once Galileo had jo
 This is one run without a finding, not a proof that the tie can never cause one. That
 the check reports a spoofer is still shown with synthetic signals only.
 
-**Open:** 90 of the 554 solutions have the same epoch as the one before (with other
-residuals), and 90 seconds have none – so 464 different epochs, and the evaluation
-counts above include the repeats. Earlier runs with two HackRFs show it too (2, 56 and
-1 repeats), the runs with one HackRF looked at do not. Probably the epoch follows the
-device whose data arrive last; not yet investigated.
+**Epochs solved twice – found and fixed the same day.** 90 of the 554 solutions had
+the same epoch as the one before, and 90 seconds had none (464 different epochs; the
+evaluation counts above include the repeats). The second HackRF stored its channels
+once per second. When the position was due just before that moment, it took the list of
+the second before again, and left out a second at the next one. Now:
+
+* the channels of both devices are collected at the moment of the position;
+* the position waits for the signal of the second HackRF, up to 3 s. If that stops,
+  the first one goes on alone;
+* the epoch of the tie lies in the signal of both. Before, a second stream arriving
+  more than 0.25 s late could stay untied (found in the replay).
+
+Checked with a replay of the recording of 21 December in real time (130 s), the second
+stream delayed by 0, 0.5 and 0.98 s: tied each time, no epoch twice, none left out
+(delayed: steps of 0.7–1.35 s). **Not yet seen live.**
