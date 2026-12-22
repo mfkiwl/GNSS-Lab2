@@ -54,20 +54,29 @@ def nice_radius(d: float, minimum: float = 4.0) -> float:
 
 
 SIGMA_RANGE_MIN = 1.5            # floor of the pseudorange error per epoch [m]
+#: the same without a redundant satellite, when the residuals say nothing [m]
+SIGMA_RANGE_BLIND = 2.0
 
 
 def horizontal_sigma(sol) -> float:
     """Estimated horizontal 1-σ error of one fix [m]: HDOP × σ of the
-    pseudoranges, σ from the epoch's residuals (RMS with n − 4 degrees of
-    freedom), at least SIGMA_RANGE_MIN."""
-    res = [r for r in (getattr(sol, "residuals", None) or {}).values()
-           if r is not None and math.isfinite(r)]
-    n = len(res)
-    s = math.sqrt(sum(r * r for r in res) / (n - 4)) if n > 4 else 0.0
+    pseudoranges, σ from the epoch's residuals (RMS over the redundant
+    satellites), at least SIGMA_RANGE_MIN. Unknowns: position, clock and the
+    bias of every further satellite system.
+
+    Checked with 26 live runs of December 2026 (docs/stage4_position.md)."""
+    from .position import system_of
+    used = {p: r for p, r in (getattr(sol, "residuals", None) or {}).items()
+            if r is not None and math.isfinite(r)}
+    spare = len(used) - 3 - len({system_of(p) for p in used})
+    if spare > 0:
+        s = max(math.sqrt(sum(r * r for r in used.values()) / spare), SIGMA_RANGE_MIN)
+    else:
+        s = SIGMA_RANGE_BLIND
     hdop = (getattr(sol, "dop", None) or {}).get("hdop", 2.0)
     if not math.isfinite(hdop):
         hdop = 10.0
-    return float(hdop * max(s, SIGMA_RANGE_MIN))
+    return float(hdop * s)
 
 
 TAU_LIVE = 4.0                   # fading time constant in live operation [s]

@@ -49,6 +49,15 @@ def test_spot_size_follows_the_estimated_error():
     bad = SimpleNamespace(residuals={i: (-1) ** i * 6.0 for i in range(6)}, dop={"hdop": 2.5})
     assert radar.horizontal_sigma(good) == pytest.approx(1.5)        # floor 1.5 m
     assert radar.horizontal_sigma(bad) == pytest.approx(2.5 * 6.0 * (6 / 2) ** 0.5)
+    # the bias of a second system is one more unknown; without a redundant satellite
+    # the residuals are zero and say nothing
+    two = SimpleNamespace(residuals={1: 3.0, 2: -3.0, 3: 3.0, 4: -3.0,
+                                     po.sat_id("galileo", 5): 3.0, po.sat_id("galileo", 6): -3.0},
+                          dop={"hdop": 2.0})
+    assert radar.horizontal_sigma(two) == pytest.approx(2.0 * 3.0 * 6 ** 0.5)
+    for sats in ((1, 2, 3, 4), (1, 2, 3, po.sat_id("galileo", 5), po.sat_id("galileo", 6))):
+        blind = SimpleNamespace(residuals={i: 0.0 for i in sats}, dop={"hdop": 3.0})
+        assert radar.horizontal_sigma(blind) == pytest.approx(6.0)
     en, ages = np.array([[0.0, 0.0]]), np.array([0.0])
     small = radar.heat(en, ages, 20.0, n=81, sigmas=[2.0], gamma=1.0)
     wide = radar.heat(en, ages, 20.0, n=81, sigmas=[8.0], gamma=1.0)

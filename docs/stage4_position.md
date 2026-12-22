@@ -210,3 +210,20 @@ two live runs with the antenna indoors at a window (22 December 2026, 968 epochs
 the positions were within 4.4 and 5.0 m times PDOP in space, the six at PDOP 29 only
 within 7.2 m (95 %: 7.9 m). Outdoors it should be smaller (not measured). Around PDOP 10, reached after a good
 start, the Kalman filter still held 1.3 m times PDOP; therefore no mark there.
+
+## Estimated error of the radar view
+
+"estimated ±" is HDOP times the pseudorange error, taken from the residuals of the epoch
+(at least 1.5 m). Checked on 23 December 2026 with 26 live runs of all bands (17 to 22
+December, 29,644 positions, antenna at a window) against the exact position. In a good
+estimate about 63 % of the positions are nearer than the value.
+
+* Before: 66 % on average over the runs, but uneven. The bias of a second satellite system
+  is one more unknown; it was not counted, so the residuals were divided by too many
+  redundant satellites. Without any redundant satellite the residuals are zero and only the
+  floor of 1.5 m was left.
+* Now the unknowns are counted correctly, and without a redundant satellite 2 m are
+  assumed: 73 % on average, between 74 and 87 % whatever the number of redundant satellites.
+* **Limit:** in three runs with four to six satellites only 0 to 6 % were nearer. There
+  the error was nearly constant for the whole run (reflections, ionosphere); the residuals cannot
+  show that. It was about twice the estimate, at worst (95 %) 3.5 times.
