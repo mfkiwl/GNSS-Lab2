@@ -5,8 +5,9 @@ orbits (MEO, IGSO, GEO). Source: **BDS-SIS-ICD-B3I-1.0** (China Satellite
 Navigation Office, February 2018).
 
 **Checked with a real recording (22 December 2026): four satellites and a
-position.** A live run with the HackRF is still to come; D2 of the GEOs is
-checked with synthetic signals only.
+position – and with a live run of 10 minutes the same day.** D2 of the GEOs is
+checked with synthetic signals only; the user interface has not yet run with a
+real HackRF on this band.
 
 | Step | Content | Status |
 |---|---|---|
@@ -15,7 +16,7 @@ checked with synthetic signals only.
 | 3 | D1 and D2 messages, clock without T_GD, position, command line | done (D2: synthetic) |
 | 4 | Live operation, gap search, user interface | done (synthetic) |
 | 5 | Real recording | done (22 December 2026) |
-| 6 | Live run with the HackRF | open |
+| 6 | Live run with the HackRF (command line) | done (22 December 2026) |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -106,3 +107,24 @@ the signal: it proves the processing, not the reading of the ICD.
   nothing. At the position of the live runs, with only the clock free, the
   ranges fit to 1.4 m without T_GD and to 3.3 m with T_GD1 subtracted. This
   supports the ICD's rule; it is one recording.
+
+## Live run (22 December 2026, 10 minutes)
+
+`gnsslab live --system b3i`, 10 MS/s, same antenna and window, right after the
+recording.
+
+- **Reception:** nothing dropped, no gap, compute load 30–43 % of one core. C14,
+  C21, C22 and C39 were held to the end at 35–45 dB-Hz.
+- **Start:** three satellites after 2.4 s, the fourth after 19 s (200-ms
+  search), first position after 56 s.
+- **Position:** every second from then on (544). The error against the one-hour
+  live runs was 24 m horizontally (median), 95 % below 46 m, and grew from about
+  10 m to 50 m. The geometry of the four satellites got worse all the time: PDOP
+  14 at the start, 52 at the end.
+- **C26** was found after 507 s with 34 dB-Hz and gave an ephemeris, but stood
+  only 3° above the horizon, below the mask of 5°: not used, as intended.
+- **New ephemerides** at the full hour (09:00 UTC) were taken over without a break.
+- **Guard:** normal throughout, no false alarm.
+
+B3I alone depends on where the few BeiDou satellites stand; its use is together
+with another band.

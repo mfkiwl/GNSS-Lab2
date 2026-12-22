@@ -185,7 +185,7 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
                "are not in view from Central Europe",
               c("pppb2b") + ", " + c("pos --pppb2b")],
         ["19", "BeiDou B3I (1268.52 MHz): messages D1 and D2 as on B1I, position, live, "
-               "user interface; real recording with four satellites, live run still open",
+               "user interface; checked with real signals from four satellites",
               c("record --band b3") + ", " + c("--system b3i")],
     ], [10, 60, 30]))
 
@@ -570,7 +570,7 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
       + c("gnsslab live --system b3i") + " runs live at 10 MS/s. The satellites send the "
       "same messages as on B1I; the clock needs no group delay correction, because it "
       "refers to B3I. A multi-band antenna is needed. A first real recording gave a "
-      "position with four satellites; the live run is still open.</p>")
+      "position with four satellites, a live run of ten minutes as well.</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
