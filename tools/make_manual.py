@@ -184,6 +184,9 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
                "(orbit, clock, code biases) – tested with synthetic signals only, the GEOs "
                "are not in view from Central Europe",
               c("pppb2b") + ", " + c("pos --pppb2b")],
+        ["19", "BeiDou B3I (1268.52 MHz): messages D1 and D2 as on B1I, position, live, "
+               "user interface – tested with synthetic signals only so far",
+              c("record --band b3") + ", " + c("--system b3i")],
     ], [10, 60, 30]))
 
     # ---------------------------------------------------------------- 2
@@ -562,6 +565,12 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
       "(GPS L1 C/A, BeiDou B1C, Galileo E1/E5b). The service is meant for China and its "
       "surroundings: from Central Europe only one GEO (C60) rises above the horizon, by "
       "about 2°, so this stage is tested with synthetic signals only.</p>")
+    a("<p><b>BeiDou B3I.</b> " + c("gnsslab record FILE --band b3") + " records 20 MS/s at "
+      "1268.52 MHz, " + c("gnsslab pos FILE --system b3i") + " gives the position and "
+      + c("gnsslab live --system b3i") + " runs live at 10 MS/s. The satellites send the "
+      "same messages as on B1I; the clock needs no group delay correction, because it "
+      "refers to B3I. A multi-band antenna is needed. Tested with synthetic signals only "
+      "so far.</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
@@ -703,6 +712,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage16_two_hackrfs.md"), "two HackRFs, one position: tie, ionosphere-free, two-band guard check"],
         [c("stage17_e6.md"), "Galileo E6 and the High Accuracy Service (HAS): C/NAV, Reed-Solomon, corrections, live"],
         [c("stage18_pppb2b.md"), "BeiDou PPP-B2b: GEO codes, message types, corrections (synthetic only)"],
+        [c("stage19_b3i.md"), "BeiDou B3I: codes, D1/D2, position, live (synthetic so far)"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],

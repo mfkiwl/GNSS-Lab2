@@ -586,6 +586,57 @@ def test_gui_l2c(app, tmp_path):
     w.close()
 
 
+def test_gui_b3i(app, tmp_path):
+    """Tabs 2–4 and 6 with a BeiDou B3I recording: a D1 satellite and a GEO (D2)."""
+    from PySide6 import QtCore
+    from gnsslab import acquisition as acq, gui, iq, tracking as tk
+    from gnsslab.gui import MainWindow
+    path, fs = str(tmp_path / "b3.bin"), 10e6
+    sz = Scenario(fs=fs, fc=1268.52e6, ppm=0.5, seed=7, sats=[
+        SatSignal(prn=30, system="b3i", doppler=1200, code_phase=1000, cn0=46,
+                  nav_tow_s=300634.0, nav_week=2448),
+        SatSignal(prn=5, system="b3i", doppler=20, code_phase=5000, cn0=46,
+                  nav_tow_s=300634.0, nav_week=2448)])
+    generate_file(path, sz, 15.0)
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    w.file.setText(path)
+    w.file_changed()
+    i = next(n for n, (_, s) in enumerate(gui.STEP_SYSTEMS) if s == ("b3i",))
+    assert gui._band_offset("b3i", 1268.52e6) == 0.0 and gui._sat_text("b3i", 30) == "C30 B3I"
+    assert gui._band_setup(("b3i",))[:2] == (10e6, 1268.52e6)
+    gui._bar_ticks(("b3i",))
+    par = w.acq_tab.params({"fs": fs, "fc": 1268.52e6}, "b3i")
+    par.prns = [5, 30]
+    res = acq.acquire(iq.read_iq(path, "int8", 0, int(par.ms * fs / 1000), remove_dc=True), par)
+    w.track_tab.tracks = tk.track_all(path, tk.starts_from_acq(res.as_dict()),
+                                      tk.TrackParams(fs=fs), processes=1)
+    w.track_tab.source = path
+    nt = w.nav_tab
+    nt.decode()
+    names = [nt.tab.item(r, 0).text() for r in range(nt.tab.rowCount())]
+    assert sorted(names) == ["C05 B3I", "C30 B3I"]
+    for r in range(2):
+        nt.tab.selectRow(r)
+        app.processEvents()
+    assert all(k.subframes and k.time_mark() for k in nt.channels)
+    generate_file(path, sz, 1.5)                  # enough for one search
+    lt = w.live_tab
+    lt.source.setCurrentIndex(2)
+    lt.systems.setCurrentIndex(i)
+    lt.wide_on.setChecked(False)
+    lt.start()
+    t = time.time()
+    while lt.worker is not None and time.time() - t < 300:
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(10):
+        app.processEvents()
+    assert lt.worker is None
+    assert sorted(lt.table.item(r, 0).text() for r in range(lt.table.rowCount())) == \
+        ["C05 B3I", "C30 B3I"]
+    w.close()
+
+
 def test_window_and_splitter_sizes_kept(app, tmp_path):
     """Window size and the positions of all splitters survive a restart."""
     from PySide6 import QtCore
@@ -785,7 +836,7 @@ def test_gui_live_second_hackrf(app, tmp_path):
     assert gui._band_setup(("gps", "galileo"))[:2] == (4e6, 1575.42e6)
     assert gui._band_setup(("l2c",))[:2] == (4e6, 1227.6e6)
     # stage 17: E6 only for the second HackRF (HAS corrections), at 6 MS/s
-    assert gui.SECOND_SYSTEMS[-1][1] == ("e6",) and ("e6",) not in dict(gui.STEP_SYSTEMS).values()
+    assert gui.SECOND_SYSTEMS[14][1] == ("e6",) and ("e6",) not in dict(gui.STEP_SYSTEMS).values()
     assert gui._band_setup(("e6",)) == (6e6, 1278.75e6, 5e6)
     from gnsslab import live
     assert live._joined("authenticated", "HAS") == "authenticated + HAS"

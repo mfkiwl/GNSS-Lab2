@@ -150,7 +150,7 @@ def _messages(lc) -> list:
     if lc.beidou:
         return [(f.sample, 18.0, 1, f"SOH {f.soh} s", f.sf2_ok and f.sf3_ok,
                  {**(f.sf2 or {}), **(f.sf3 or {})}) for f in lc.frames.values()]
-    if lc.b1i:
+    if lc.d1msg:
         from .b1i import is_geo
         length = 0.6 if is_geo(lc.tracker.prn) else 6.0        # D2 / D1
         return [(s.sample, length, s.fra_id, f"SF {s.fra_id}", True, s.fields)

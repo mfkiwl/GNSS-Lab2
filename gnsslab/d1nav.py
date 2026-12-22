@@ -222,7 +222,7 @@ class D1Channel:
         return None
 
     def as_dict(self) -> dict:
-        return {"prn": self.prn, "system": "b1i", "bits": self.bits,
+        return {"prn": self.prn, "system": self.system, "bits": self.bits,
                 "subframes": [{"period": s.period, "fra_id": s.fra_id, "sow": s.sow,
                                "fixed": s.fixed, "pnum": s.fields.get("pnum")}
                               for s in self.subframes],
@@ -333,7 +333,23 @@ def _assemble(ch: D1Channel) -> None:
         ch.note = "ephemeris complete"
 
 
+def as_system(ch: D1Channel, system: str) -> D1Channel:
+    """The same D1/D2 message received on another signal (stage 19: B3I): its
+    system name; on B3I the clock needs no group delay (a0 refers to B3I)."""
+    ch.system = system
+    if system == "b3i" and ch.ephemeris is not None:
+        ch.ephemeris = dict(ch.ephemeris, system="b3i", tgd=0.0)
+    return ch
+
+
 def decode_track(tr) -> D1Channel:
+    system = getattr(tr, "system", "b1i") or "b1i"
+    if system == "b3i":
+        return as_system(_decode_track(tr), "b3i")
+    return _decode_track(tr)
+
+
+def _decode_track(tr) -> D1Channel:
     if b1i.is_geo(tr.prn):                         # D2 (GEO) – beta
         from . import d2nav
         return d2nav.decode_track(tr)

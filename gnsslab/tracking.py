@@ -151,6 +151,8 @@ class Track:
             return f"E{self.prn:02d} E5b"
         if self.system == "b2b":
             return f"C{self.prn:02d} B2b"
+        if self.system == "b3i":
+            return f"C{self.prn:02d} B3I"
         if self.system == "e6":
             return f"E{self.prn:02d} E6"
         return f"E{self.prn:02d}" if self.system == "galileo" else f"PRN {self.prn}"
@@ -816,6 +818,9 @@ def track_channel(path: str, start: ChannelStart, par: TrackParams) -> Track:
     elif start.system == "b1i":
         from .b1itracking import tracker_class
         v = tracker_class(start.prn)(reader, start, par, capacity=n_max)
+    elif start.system == "b3i":
+        from .b3itracking import tracker_class as b3i_tracker
+        v = b3i_tracker(start.prn)(reader, start, par, capacity=n_max)
     elif start.system == "glonass":
         from .glotracking import GlonassTracker
         v = GlonassTracker(reader, start, par, capacity=n_max)
@@ -918,7 +923,7 @@ def _key(system: str, prn: int) -> str:
         return f"bds{prn}"
     if system == "b1i":
         return f"b1i{prn}"
-    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "e6", "glonass", "sbas"):
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "e6", "b3i", "glonass", "sbas"):
         return f"{system}_{prn}"              # two systems may have the same number
     return f"gal{prn}" if system == "galileo" else f"prn{prn}"
 

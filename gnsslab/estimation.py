@@ -65,6 +65,9 @@ def _lam(eph_or_sat) -> float:
         if eph_or_sat.get("system") in ("l5", "e5a", "b2a"):
             from .l5 import F_L5
             return C / F_L5
+        if eph_or_sat.get("system") == "b3i":
+            from .b3i import F_B3I
+            return C / F_B3I
         return C / 1561.098e6 if eph_or_sat.get("system") == "b1i" else LAMBDA
     return C / po.carrier_hz(eph_or_sat)
 
@@ -425,6 +428,8 @@ class Estimator:
         self._isb_b1i_n = 0
         self.isb_b2b: Optional[float] = None      # Galileo E5b–BeiDou B2b bias [m], likewise
         self._isb_b2b_n = 0
+        self.isb_b3i: Optional[float] = None      # stage 19: GPS–BeiDou B3I bias [m], likewise
+        self._isb_b3i_n = 0
         # stage 16: what the tie of a second HackRF leaves [m], mean over dev_n epochs
         self.dev: Optional[float] = None
         self._dev_n = 0
@@ -591,6 +596,10 @@ class Estimator:
             self._isb_b1i_n = min(self._isb_b1i_n + 1, 100)
             self.isb_b1i = snapshot.isb_b1i_m if self.isb_b1i is None else \
                 self.isb_b1i + (snapshot.isb_b1i_m - self.isb_b1i) / self._isb_b1i_n
+        if snapshot is not None and snapshot.isb_b3i_m is not None:
+            self._isb_b3i_n = min(self._isb_b3i_n + 1, 100)
+            self.isb_b3i = snapshot.isb_b3i_m if self.isb_b3i is None else \
+                self.isb_b3i + (snapshot.isb_b3i_m - self.isb_b3i) / self._isb_b3i_n
         if snapshot is not None:
             # E5b band: the clock reference (the system with more satellites) may change
             # from epoch to epoch – kept as the bias of B2b against E5b in both cases
@@ -602,11 +611,13 @@ class Estimator:
                 self.isb_b2b = d if self.isb_b2b is None else \
                     self.isb_b2b + (d - self.isb_b2b) / self._isb_b2b_n
         if (self.isb is not None or self.isb_bds is not None or self.isb_b1i is not None
-                or self.isb_b2b is not None or self.isb_if is not None) and corr.isb != "fixed":
+                or self.isb_b2b is not None or self.isb_if is not None
+                or self.isb_b3i is not None) and corr.isb != "fixed":
             # the filter has no bias states: it uses the averaged estimates
             corr_f = po.replace(corr, isb="fixed", isb_m=self.isb or 0.0,
                                 isb_bds_m=self.isb_bds or 0.0, isb_b1i_m=self.isb_b1i or 0.0,
-                                isb_b2b_m=self.isb_b2b or 0.0, isb_if_m=self.isb_if or 0.0)
+                                isb_b2b_m=self.isb_b2b or 0.0, isb_if_m=self.isb_if or 0.0,
+                                isb_b3i_m=self.isb_b3i or 0.0)
         else:
             corr_f = corr
         if snapshot is not None and rates:
@@ -652,6 +663,7 @@ class Estimator:
             sol.isb_m = self.isb
             sol.isb_bds_m = self.isb_bds
             sol.isb_b1i_m = self.isb_b1i
+            sol.isb_b3i_m = self.isb_b3i
             sol.dev_m = self.dev
             sol.isb_if_m = self.isb_if
         if sol is not None and snapshot is not None:

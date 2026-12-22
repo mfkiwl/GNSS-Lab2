@@ -84,7 +84,7 @@ def signal_name(sid: int) -> Optional[str]:
         po.sat_label(sid) if po.system_of(sid) in BAND_SIGNALS else sat_name(sid)
 
 
-BAND_SIGNALS = ("l5", "e5a", "b2a", "e5b", "b2b", "l2c")
+BAND_SIGNALS = ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "b3i")
 
 
 def system_of(name: str) -> str:

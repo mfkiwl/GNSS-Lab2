@@ -2,7 +2,8 @@
 
 Signals: GPS L1 C/A, Galileo E1, BeiDou B1C and B1I, EGNOS (SBAS), GLONASS
 L1OF, in the L5 band GPS L5, Galileo E5a and BeiDou B2a, in the E5b band
-Galileo E5b and BeiDou B2b, GPS L2C, and Galileo E6 with the HAS corrections.
+Galileo E5b and BeiDou B2b, GPS L2C, BeiDou B3I, and Galileo E6 with the HAS
+corrections.
 
 Stages:
   1. Acquisition (satellite search)          -> gnsslab.acquisition
@@ -21,6 +22,8 @@ Stages:
   15. GPS L2C (1227.60 MHz)                  -> gnsslab.l2c, gnsslab.cnav
   16. Two HackRFs                            -> gnsslab.twodev
   17. Galileo E6, HAS (1278.75 MHz)          -> gnsslab.e6, e6codes, e6tracking, has
+  18. BeiDou PPP-B2b (synthetic only)        -> gnsslab.pppb2b
+  19. BeiDou B3I (1268.52 MHz)               -> gnsslab.b3i, b3itracking, d1nav, d2nav
 
 Helper modules:
   gnsslab.constants  – physical and GPS constants

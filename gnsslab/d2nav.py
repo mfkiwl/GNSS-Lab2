@@ -473,7 +473,7 @@ def corrections_from(channels) -> Optional[D2Corrections]:
     """D2 corrections of all decoded GEO channels (None if there are none)."""
     c = D2Corrections()
     for ch in channels:
-        if getattr(ch, "system", "") == "b1i" and b1i.is_geo(ch.prn):
+        if getattr(ch, "system", "") in ("b1i", "b3i") and b1i.is_geo(ch.prn):
             c.add(ch.subframes, ch.prn)
     return c if any(c.counts()) else None
 

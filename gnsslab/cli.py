@@ -24,7 +24,7 @@ from typing import Optional
 import numpy as np
 
 from . import __version__
-from .bands import E5B_BAND, FAST_CODES, L2_BAND, L5_BAND, OWN_BANDS
+from .bands import B3_BAND, E5B_BAND, FAST_CODES, L2_BAND, L5_BAND, OWN_BANDS
 from .constants import F_L1
 
 
@@ -76,7 +76,7 @@ def _l5_band(system: str) -> tuple:
     """Systems of an L5 band choice ('l5', 'e5a', 'b2a' or combinations with '+')
     or E5b band choice ('e5b', 'b2b', 'e5b+b2b') or 'l2c', empty for the other bands."""
     parts = tuple(system.split("+"))
-    return parts if any(all(x in band for x in parts) for band in (L5_BAND, E5B_BAND, L2_BAND)) else ()
+    return parts if any(all(x in band for x in parts) for band in (L5_BAND, E5B_BAND, L2_BAND, B3_BAND)) else ()
 
 
 def _band_carrier(system: str) -> float:
@@ -86,6 +86,9 @@ def _band_carrier(system: str) -> float:
     from .l5 import F_L5
     if system in L2_BAND:
         return F_L2
+    if system in B3_BAND:
+        from .b3i import F_B3I
+        return F_B3I
     return F_E5B if system.split("+")[0] in E5B_BAND else F_L5
 
 
@@ -213,13 +216,12 @@ def cmd_synth(args):
     if args.spoofer and not args.locator:
         sys.exit("--spoofer needs --locator (orbit-consistent scenario)")
     l5_, e5b_ = args.l5 or args.e5a or args.b2a, args.e5b or args.b2b
-    if (args.glonass and (l5_ or e5b_)) or (l5_ and e5b_) \
-            or (args.l2c and (args.glonass or l5_ or e5b_)):
-        sys.exit("--glonass, --l5/--e5a/--b2a, --e5b/--b2b and --l2c are different bands – "
-                 "one file each")
+    if sum(map(bool, (args.glonass, l5_, e5b_, args.l2c, args.b3i))) > 1:
+        sys.exit("--glonass, --l5/--e5a/--b2a, --e5b/--b2b, --l2c and --b3i are different "
+                 "bands – one file each")
     if args.glonass:
         sz = _glonass_scenario(args)
-    elif l5_ or e5b_ or args.l2c:
+    elif l5_ or e5b_ or args.l2c or args.b3i:
         sz = _l5_scenario(args)
     elif args.locator:
         from .guard import example_scenario
@@ -244,7 +246,7 @@ def cmd_synth(args):
     if not args.locator:
         sz.jammers = args.jammer or []
     for sat in sz.sats:
-        if (args.locator or args.glonass or l5_ or e5b_ or args.l2c) and \
+        if (args.locator or args.glonass or l5_ or e5b_ or args.l2c or args.b3i) and \
                 sat.system in ("gps", "glonass") + OWN_BANDS:
             continue                          # navigation data already matches the orbit
         if args.random_bits:
@@ -254,7 +256,8 @@ def cmd_synth(args):
     kind = ("GLONASS" if args.glonass else " + ".join(
         n for n, on in (("GPS L5", args.l5), ("Galileo E5a", args.e5a),
                         ("BeiDou B2a", args.b2a), ("Galileo E5b", args.e5b),
-                        ("BeiDou B2b", args.b2b), ("GPS L2C", args.l2c)) if on) or "GPS")
+                        ("BeiDou B2b", args.b2b), ("GPS L2C", args.l2c),
+                        ("BeiDou B3I", args.b3i)) if on) or "GPS")
     print(f"Generating a synthetic {kind} recording "
           "(for analysis only – never transmit!)")
     print(f"  {args.duration:g} s, {args.fs/1e6:g} MS/s, {args.format}, level {args.level:g} dBFS, "
@@ -320,11 +323,13 @@ def _l5_scenario(args):
     E5a (--e5a) and/or BeiDou B2a (--b2a): orbit-consistent with --locator
     (--count per system), otherwise random satellites; CNAV / F/NAV / B-CNAV2
     from --tow. The same for the E5b band (stage 14) at 1207.14 MHz with Galileo
-    E5b (--e5b) and/or BeiDou B2b (--b2b), and for GPS L2C (--l2c, stage 15)."""
-    from . import b2a, b2b, e5a, e5b, l2c, l5
+    E5b (--e5b) and/or BeiDou B2b (--b2b), for GPS L2C (--l2c, stage 15) and
+    for BeiDou B3I (--b3i, stage 19)."""
+    from . import b2a, b2b, b3i, e5a, e5b, l2c, l5
     from .signalgen import SatSignal, Scenario
     if args.galileo or getattr(args, "beidou", 0) or args.sat or args.jammer or args.spoofer:
-        sys.exit("--l5/--e5a/--b2a/--e5b/--b2b/--l2c make a file of their band: no --galileo/--beidou/--sat/--jammer/"
+        sys.exit("--l5/--e5a/--b2a/--e5b/--b2b/--l2c/--b3i make a file of their band: no "
+                 "--galileo/--beidou/--sat/--jammer/"
                  "--spoofer")
     if args.fs < 10e6 and not args.l2c:
         print("  note: below 10 MS/s the 10.23-Mchip/s code is cut hard – use --fs 20M "
@@ -336,14 +341,15 @@ def _l5_scenario(args):
                                         fs=args.fs, week=args.week, max_sats=args.count,
                                         seed=args.seed or 4, ppm=args.ppm, l5=args.l5,
                                         e5a=args.e5a, b2a=args.b2a, e5b=args.e5b,
-                                        b2b=args.b2b, l2c=args.l2c,
+                                        b2b=args.b2b, l2c=args.l2c, b3i=args.b3i,
                                         cn0=(args.cn0_min, args.cn0_max))
     else:
         rng = np.random.default_rng(args.seed)
         sats = []
         for system, mod, on in (("l5", l5, args.l5), ("e5a", e5a, args.e5a),
                                 ("b2a", b2a, args.b2a), ("e5b", e5b, args.e5b),
-                                ("b2b", b2b, args.b2b), ("l2c", l2c, args.l2c)):
+                                ("b2b", b2b, args.b2b), ("l2c", l2c, args.l2c),
+                                ("b3i", b3i, args.b3i)):
             if not on:
                 continue
             prns = rng.choice(mod.PRNS, size=min(args.count, len(mod.PRNS)), replace=False)
@@ -352,7 +358,7 @@ def _l5_scenario(args):
                                cn0=float(rng.uniform(args.cn0_min, args.cn0_max)),
                                nav_tow_s=args.tow, nav_week=args.week) for p in sorted(prns)]
         sz = Scenario(fs=args.fs, ppm=args.ppm, seed=args.seed, sats=sats,
-                      fc=l2c.F_L2 if args.l2c else
+                      fc=l2c.F_L2 if args.l2c else b3i.F_B3I if args.b3i else
                       e5b.F_E5B if args.e5b or args.b2b else l5.F_L5)
     sz.level_dbfs = args.level
     return sz
@@ -368,8 +374,8 @@ def _prn_list(text: str):
             prns.update(range(int(a), int(b) + 1))
         elif part.strip():
             prns.add(int(part))
-    if not prns or min(prns) < 1 or max(prns) > 50:
-        raise argparse.ArgumentTypeError("PRNs 1–32 (GPS) or 1–50 (Galileo), e.g. 3,7,12")
+    if not prns or min(prns) < 1 or max(prns) > 63:
+        raise argparse.ArgumentTypeError("PRNs 1–32 (GPS), 1–50 (Galileo) or 1–63 (BeiDou), e.g. 3,7,12")
     return sorted(prns)
 
 
@@ -394,7 +400,8 @@ def cmd_acq(args):
     name = {"galileo": "Galileo", "beidou": "BeiDou", "b1i": "BeiDou B1I",
             "glonass": "GLONASS", "l5": "GPS L5", "e5a": "Galileo E5a",
             "b2a": "BeiDou B2a", "e5b": "Galileo E5b",
-            "b2b": "BeiDou B2b", "l2c": "GPS L2C"}.get(args.system, "")
+            "b2b": "BeiDou B2b", "l2c": "GPS L2C",
+            "b3i": "BeiDou B3I"}.get(args.system, "")
     if args.ms is None:
         args.ms = {"galileo": 40, "beidou": 80, "l2c": 100}.get(args.system, 20)
     if args.ms % per:
@@ -417,6 +424,8 @@ def cmd_acq(args):
         from .e5b import PRNS as BDS_PRNS
     if b2b_:
         from .b2b import PRNS as BDS_PRNS
+    if args.system == "b3i":
+        from .b3i import PRNS as BDS_PRNS
     par = AcqParams(fs=args.fs, ms=args.ms, doppler_max=args.doppler,
                     doppler_step=args.step or {"galileo": 125.0, "beidou": 50.0}.get(
                         args.system, 250.0),
@@ -459,6 +468,7 @@ def cmd_acq(args):
           f"{'Galileo E5b (I + Q, 10230 chips, 1 ms) ' if e5b_ else ''}"
           f"{'BeiDou B2b (I, 10230 chips, 1 ms) ' if b2b_ else ''}"
           f"{'GPS L2C (CM, 10230 chips, 20 ms) ' if args.system == 'l2c' else ''}"
+          f"{'BeiDou B3I (10230 chips, 1 ms) ' if args.system == 'b3i' else ''}"
           f"PRN {_prn_text(par.prns)}, Doppler {par.doppler_center:+.0f} Hz ±"
           f"{par.doppler_max/1000:g} kHz in {par.doppler_step:g} Hz steps ({n_dop} bins), "
           f"{par.ms} ms non-coherent …")
@@ -528,6 +538,8 @@ def _sys_name(system: str, prn: int) -> str:
         return f"C{prn:02d} B2b"
     if system == "l2c":
         return f"G{prn:02d} L2C"
+    if system == "b3i":
+        return f"C{prn:02d} B3I"
     return f"{prn:3d}"
 
 
@@ -646,6 +658,10 @@ def _acq_for_tracking(args) -> dict:
         from . import b2b, e5b
         par = (e5b if args.system == "e5b" else b2b).acq_params(
             args.fs, ms=args.ms, doppler_max=args.doppler, doppler_center=_centre_offset(args))
+    elif getattr(args, "system", "gps") == "b3i":
+        from .b3i import acq_params as b3i_acq_params
+        par = b3i_acq_params(args.fs, ms=args.ms, doppler_max=args.doppler,
+                             doppler_center=_centre_offset(args))
     elif getattr(args, "system", "gps") == "l2c":
         from .l2c import acq_params as l2c_acq_params
         par = l2c_acq_params(args.fs, ms=max(100, args.ms), doppler_max=args.doppler,
@@ -934,18 +950,20 @@ def _tracks_and_nav(args):
     e5b_t = [tr for tr in gps if tr.system == "e5b"]
     b2b_t = [tr for tr in gps if tr.system == "b2b"]
     l2t = [tr for tr in gps if tr.system == "l2c"]
+    b3t = [tr for tr in gps if tr.system == "b3i"]
     gps = [tr for tr in gps if tr.system not in ("b1i", "glonass") + OWN_BANDS]
     from . import bcnav2, bcnav3, cnav, d1nav, fnav, gnav
     channels = decode(gps, reference_from_file(source)) + inav.decode(gal) + bcnav1.decode(bds) \
         + d1nav.decode(b1) + gnav.decode(glo) + cnav.decode(l5t) + fnav.decode(e5t) \
-        + bcnav2.decode(b2t) + inav.decode(e5b_t) + bcnav3.decode(b2b_t) + cnav.decode(l2t)
+        + bcnav2.decode(b2t) + inav.decode(e5b_t) + bcnav3.decode(b2b_t) + cnav.decode(l2t) \
+        + d1nav.decode(b3t)
     return tracks, channels, source, time.time() - t0
 
 
 SYSTEM_NAMES = {"gps": "GPS", "galileo": "Galileo", "beidou": "BeiDou", "b1i": "BeiDou B1I",
                 "glonass": "GLONASS", "l5": "GPS L5", "e5a": "Galileo E5a",
                 "b2a": "BeiDou B2a", "e5b": "Galileo E5b", "b2b": "BeiDou B2b",
-                "l2c": "GPS L2C"}
+                "l2c": "GPS L2C", "b3i": "BeiDou B3I"}
 
 
 def _e5b_band_report(channels, source, args) -> None:
@@ -1155,7 +1173,7 @@ def _glonass_report(channels, source, args) -> None:
 
 
 def _d1_report(channels, source, args) -> None:
-    """Table of the decoded BeiDou D1 subframes (B1I, stage 7 step 7)."""
+    """Table of the decoded BeiDou D1 subframes (B1I, stage 7 step 7; B3I, stage 19)."""
     from .d1nav import BDT_WEEK_OFFSET
     from .navigation import gps_time_text
     print(" Sat   bits  subframes            first BDT time             status")
@@ -1166,7 +1184,8 @@ def _d1_report(channels, source, args) -> None:
         sow = next((f.sow for f in k.subframes), None)
         week = None if k.week is None else k.week + BDT_WEEK_OFFSET
         t = gps_time_text(week, sow).replace(" GPS", " BDT") if sow is not None else "–"
-        print(f" C{k.prn:02d}i {k.bits:5d}  {ids or '–':19s}  {t:25s}  {k.note}")
+        mark = "i" if k.system == "b1i" else " "
+        print(f" C{k.prn:02d}{mark} {k.bits:5d}  {ids or '–':19s}  {t:25s}  {k.note}")
     print("\n  One subframe = 6 s, one frame (SF1–5) = 30 s; SF1–3 ephemeris and clock, "
           "SF4/5 almanac, SF5 page 10 UTC.")
     from .b1i import is_geo
@@ -1182,18 +1201,19 @@ def _d1_report(channels, source, args) -> None:
         e = k.ephemeris
         if not e:
             continue
-        print(f"\n C{k.prn:02d}i: {'GEO, D2 – BETA' if e.get('geo') else 'MEO/IGSO'}, "
+        print(f"\n {_sys_name(k.system, k.prn)}: {'GEO, D2 – BETA' if e.get('geo') else 'MEO/IGSO'}, "
               f"AODE {e['iode']}, "
               f"toe {e['toe']:.0f} s, √A {e['sqrt_a']:.3f} √m, e {e['e']:.5f}, "
               f"i0 {np.degrees(e['i0']):.2f}°, clock a0 {e['af0'] * 1e6:+.3f} µs, "
-              f"TGD1 {e['tgd1'] * 1e9:+.2f} ns, health {e['health']}")
+              f"TGD1 {e['tgd1'] * 1e9:+.2f} ns"
+              f"{' (not used: the clock refers to B3I)' if k.system == 'b3i' else ''}, health {e['health']}")
     u = next((k.utc for k in channels if getattr(k, "utc", None)), None)
     if u:
         print(f"\nBDT − UTC: {u['dt_ls']:.0f} s leap seconds (GPS − UTC = {u['dt_ls'] + 14:.0f} s), "
               f"A0 {u['a0_utc'] * 1e9:+.2f} ns")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump({"stage": "navigation", "system": "b1i", "source": source,
+            json.dump({"stage": "navigation", "system": channels[0].system, "source": source,
                        "channels": [k.as_dict() for k in channels]}, fh, indent=2,
                       ensure_ascii=False, default=float)
         print(f"\nResult saved: {args.json}")
@@ -1296,14 +1316,14 @@ def cmd_nav(args):
         return
     gal = [k for k in channels if getattr(k, "system", "gps") == "galileo"]
     bds = [k for k in channels if getattr(k, "system", "gps") == "beidou"]
-    b1 = [k for k in channels if getattr(k, "system", "gps") == "b1i"]
+    b1 = [k for k in channels if getattr(k, "system", "gps") in ("b1i", "b3i")]
     glo = [k for k in channels if getattr(k, "system", "gps") == "glonass"]
     l5c = [k for k in channels if getattr(k, "system", "gps") in ("l5", "l2c")]
     e5c = [k for k in channels if getattr(k, "system", "gps") == "e5a"]
     b2c = [k for k in channels if getattr(k, "system", "gps") == "b2a"]
     channels = [k for k in channels
                 if getattr(k, "system", "gps") not in ("galileo", "beidou", "b1i", "glonass",
-                                                       "l5", "e5a", "b2a", "l2c")]
+                                                       "l5", "e5a", "b2a", "l2c", "b3i")]
     if b2c:
         rest = channels or gal or bds or b1 or glo or l5c or e5c
         _bcnav2_report(b2c, source, args if not rest
@@ -1562,9 +1582,9 @@ def cmd_pos(args):
         notes.append("BeiDou: ionosphere from BDGIM (B-CNAV1 page 1, B-CNAV2/3 type 30)"
                      + (", also for B1I" if any(po.is_b1i(k.prn) for k in chans) else ""))
     b1i_iono = None if bdgim else \
-        next((k.iono for k in navc if getattr(k, "system", "") == "b1i" and k.iono), None)
+        next((k.iono for k in navc if getattr(k, "system", "") in ("b1i", "b3i") and k.iono), None)
     if b1i_iono and not getattr(args, "klobuchar", False):
-        notes.append("BeiDou B1I: ionosphere from the D1 Klobuchar parameters")
+        notes.append("BeiDou B1I/B3I: ionosphere from the D1 Klobuchar parameters")
     else:
         b1i_iono = None
     neq = _nequick_coeff(navc, args, notes)
@@ -1611,7 +1631,8 @@ def cmd_pos(args):
     if week is None:
         from .bcnav1 import BDT_WEEK_OFFSET
         from .inav import GST_WEEK_OFFSET
-        week = next((k.week + (BDT_WEEK_OFFSET if k.system in ("beidou", "b1i", "b2a", "b2b")
+        week = next((k.week + (BDT_WEEK_OFFSET if k.system in ("beidou", "b1i", "b2a", "b2b",
+                                                               "b3i")
                                else 0 if k.system in ("glonass", "l5", "l2c") else GST_WEEK_OFFSET)
                      for k in navc if k.week is not None), None)
     leap, leap_src = po.leap_seconds_from(navc)
@@ -1713,7 +1734,8 @@ VDOP {z['dop']['vdop']:.1f}  TDOP {z['dop']['tdop']:.1f}
         print(f"  GPS L5–BeiDou B2a bias (receiver, after BGTO): {np.mean(isb_b2a):+.1f} m "
               f"= {np.mean(isb_b2a) / 0.299792458:+.1f} ns, spread {np.std(isb_b2a):.1f} m")
     for field, what in (("isb_b2b_m", "Galileo E5b–BeiDou B2b"),
-                        ("isb_e5b_m", "BeiDou B2b–Galileo E5b")):
+                        ("isb_e5b_m", "BeiDou B2b–Galileo E5b"),
+                        ("isb_b3i_m", "GPS–BeiDou B3I")):
         v = [getattr(l, field) for l in sols if getattr(l, field) is not None]
         if v:
             print(f"  {what} bias (receiver, after BGTO and GGTO): {np.mean(v):+.1f} m "
@@ -2984,7 +3006,7 @@ def cmd_gaps(args):
     band = args.band or gp.band_of(fc)
     print(f"Searching {args.file} for dropped samples ("
           + {"gps": "GPS L1", "l5": "L5 band", "e5b": "E5b band",
-             "l2c": "GPS L2C", "glonass": "GLONASS"}[band] + ") …")
+             "l2c": "GPS L2C", "b3i": "BeiDou B3I", "glonass": "GLONASS"}[band] + ") …")
     rep = gp.find_gaps(args.file, args.format, args.fs, report=print, band=band, fc=fc)
     for h in rep.notes:
         print("  note: " + h)
@@ -3024,7 +3046,8 @@ def cmd_gaps(args):
 
 def _tracking_options(p):
     p.add_argument("--system", choices=("gps", "galileo", "beidou", "b1i", "glonass")
-                   + L5_BAND + L5_COMBOS + E5B_BAND + E5B_COMBOS + L2_BAND + ("both", "all"),
+                   + L5_BAND + L5_COMBOS + E5B_BAND + E5B_COMBOS + L2_BAND + B3_BAND
+                   + ("both", "all"),
                    default="gps",
                    help="gps (C/A), galileo (E1, stage 6B), beidou (B1C, stage 7), "
                         "b1i (BeiDou B1I, a band file of 'gnsslab split'), "
@@ -3035,6 +3058,7 @@ def _tracking_options(p):
                         "e5b / b2b / e5b+b2b (Galileo E5b, BeiDou B2b from an E5b band "
                         "file, 'gnsslab record --band e5b', stage 14), "
                         "l2c (GPS L2C, 'gnsslab record --band l2', stage 15), "
+                        "b3i (BeiDou B3I, 'gnsslab record --band b3', stage 19), "
                         "both (GPS + Galileo) or all three – default gps")
     p.add_argument("--b1i", metavar="FILE",
                    help="add BeiDou B1I from this band file of the same wideband recording "
@@ -3237,7 +3261,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-tropo", action="store_true", help="without troposphere correction")
     p.add_argument("--reference", default="JO31jf", help="locator for the check ('' = none)")
     p.add_argument("--system", choices=("gps", "galileo", "beidou", "both", "all", "glonass")
-                   + L5_BAND + L5_COMBOS + E5B_BAND + E5B_COMBOS + L2_BAND,
+                   + L5_BAND + L5_COMBOS + E5B_BAND + E5B_COMBOS + L2_BAND + B3_BAND,
                    default="gps",
                    help="satellite systems (default gps; both = GPS + Galileo, stage 6B; "
                         "all = GPS + Galileo + BeiDou, stage 7; glonass = GLONASS L1OF "
@@ -3245,7 +3269,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "l5, e5a, b2a or combined such as l5+e5a+b2a = the L5 band, "
                         "10 MS/s at 1176.45 MHz, stage 10; e5b, b2b or e5b+b2b = the E5b "
                         "band, 10 MS/s at 1207.14 MHz, stage 14; l2c = GPS L2C, "
-                        "4 MS/s at 1227.60 MHz, stage 15)")
+                        "4 MS/s at 1227.60 MHz, stage 15; b3i = BeiDou B3I, "
+                        "10 MS/s at 1268.52 MHz, stage 19)")
     p.add_argument("--wide", action="store_true",
                    help="wideband mode: 20 MS/s at 1568.259 MHz (HackRF or a wideband "
                         "recording with --file), split live into L1 and B1I – adds BeiDou B1I")
@@ -3353,6 +3378,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "--count then per system)")
     p.add_argument("--l2c", action="store_true",
                    help="GPS L2C file at 1227.60 MHz instead (stage 15; 4 MS/s is enough)")
+    p.add_argument("--b3i", action="store_true",
+                   help="BeiDou B3I file at 1268.52 MHz instead (stage 19; use --fs 10M or 20M)")
     p.add_argument("--cn0-min", type=float, default=38.0, help="min. random C/N0 [dB-Hz]")
     p.add_argument("--cn0-max", type=float, default=50.0, help="max. random C/N0 [dB-Hz]")
     p.add_argument("--tow", type=float, default=300628.0,
@@ -3375,13 +3402,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("acq", help="stage 1: satellite search (acquisition)")
     _common_input(p)
     p.add_argument("--system", choices=("gps", "galileo", "beidou", "b1i", "glonass", "l5",
-                                        "e5a", "b2a", "e5b", "b2b", "l2c"),
+                                        "e5a", "b2a", "e5b", "b2b", "l2c", "b3i"),
                    default="gps",
                    help="gps (C/A), galileo (E1, stage 6B), beidou (B1C, stage 7), b1i "
                         "(BeiDou B1I, band file of 'gnsslab split'), glonass (L1OF band "
                         "file, stage 9), l5, e5a or b2a (GPS L5 / Galileo E5a / BeiDou B2a in an L5 band "
                         "file, stage 10), e5b or b2b (Galileo E5b / BeiDou B2b in an E5b "
-                        "band file, stage 14), l2c (GPS L2C, stage 15) – default gps")
+                        "band file, stage 14), l2c (GPS L2C, stage 15), b3i (BeiDou B3I, "
+                        "stage 19) – default gps")
     p.add_argument("--ms", type=int, default=None,
                    help="integration [ms], code periods summed non-coherently "
                         "(default 20 for GPS, 40 for Galileo, 100 for L2C)")
@@ -3515,8 +3543,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("gaps", help="find dropped samples (hackrf_transfer overruns), fill them")
     _common_input(p)
-    p.add_argument("--band", choices=("gps", "l5", "e5b", "l2c", "glonass"), default=None,
-                   help="signals to use: gps (L1), l5 (GPS L5, E5a, B2a), e5b (E5b, B2b), l2c or glonass "
+    p.add_argument("--band", choices=("gps", "l5", "e5b", "l2c", "b3i", "glonass"), default=None,
+                   help="signals to use: gps (L1), l5 (GPS L5, E5a, B2a), e5b (E5b, B2b), l2c, b3i or glonass "
                         "(default: from the centre frequency of the recording)")
     p.add_argument("--repair", metavar="OUT", help="write a copy with zeros in the gaps")
     p.add_argument("--overwrite", action="store_true", help="overwrite OUT")

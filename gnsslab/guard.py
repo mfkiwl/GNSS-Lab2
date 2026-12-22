@@ -101,7 +101,7 @@ ORBITS = {
 
 # signals of the L5, E5b and L2 bands: the orbits of their system
 ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "e5b": "galileo", "b2b": "beidou",
-                "l2c": "gps"}
+                "l2c": "gps", "b3i": "beidou"}
 
 
 def semi_major_axis(eph: dict) -> Optional[float]:
@@ -1176,6 +1176,7 @@ def second_band_positions(path: str):
                     else {"G": "GPS", "E": "E1", "C": "B1C", "S": "SBAS", "R": "GLONASS"}
                     .get(po.sat_label(i)[0], "?") for i in ids})
     band = "L1 band" if not ids or min(ids) <= po.L5_ID else \
+        "B3 band" if min(ids) > po.B3I_ID else "L2 band" if min(ids) > po.L2C_ID else \
         "E5b band" if min(ids) > po.E5B_ID else "L5 band"
     epochs.sort(key=lambda e: e[0])
     return f"{band} ({', '.join(kinds)})", epochs

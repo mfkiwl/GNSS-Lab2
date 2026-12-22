@@ -83,10 +83,12 @@ from . import b2b as b2b_mod
 from . import bcnav3
 from . import e5b as e5b_mod
 from .b2btracking import B2bTracker
-from .bands import E5B_BAND, L2_BAND, OWN_BANDS
+from .bands import B3_BAND, E5B_BAND, L2_BAND, OWN_BANDS
 from .e5btracking import E5bTracker
 from . import l2c as l2c_mod
 from .l2ctracking import L2cTracker
+from . import b3i as b3i_mod
+from .b3itracking import B3ITracker
 from . import e6 as e6_mod
 from . import has as has_mod
 from .e6tracking import E6Tracker
@@ -112,22 +114,26 @@ SYSTEM_INFO = {
     "l2c": (L2cTracker, 1000, l2c_mod.PRNS, "GPS L2C", 100),
     # E6 band at 1278.75 MHz (stage 17): the HAS corrections, no position of its own
     "e6": (E6Tracker, 1000, e6_mod.PRNS, "Galileo E6", 20),
+    # B3 band at 1268.52 MHz (stage 19): the B1I messages D1 and D2 (GEO)
+    "b3i": (B3ITracker, 1000, b3i_mod.PRNS, "BeiDou B3I", 20),
 }
 # L5, E5b and L2 band: code modules of the signals (OWN_BANDS)
 BAND_MODULES = {"l5": l5_mod, "e5a": e5a_mod, "b2a": b2a_mod, "e5b": e5b_mod, "b2b": b2b_mod,
-                "e6": e6_mod,
+                "e6": e6_mod, "b3i": b3i_mod,
                 "l2c": l2c_mod}
 # what one search resolves [ms] where that is more than a tracking step: the CM code
 SEARCH_PERIOD_MS = {"l2c": l2c_mod.PERIOD_MS}
 # other systems: F_L1; GLONASS: the band centre (each channel is ±4 MHz from it)
 CARRIER = {"b1i": b1i_mod.F_CARRIER, "glonass": glo.F_CENTER,
            "l5": l5_mod.F_L5, "e5a": l5_mod.F_L5, "b2a": l5_mod.F_L5,
-           "e5b": e5b_mod.F_E5B, "b2b": e5b_mod.F_E5B, "l2c": l2c_mod.F_L2, "e6": e6_mod.F_E6}
+           "e5b": e5b_mod.F_E5B, "b2b": e5b_mod.F_E5B, "l2c": l2c_mod.F_L2, "e6": e6_mod.F_E6,
+           "b3i": b3i_mod.F_B3I}
 # live sample rate of the L5 and E5b band: 10 MS/s keeps the main lobe of the 10.23-Mchip/s
 # codes well enough (synthetic tests) and halves the tracking load of 20 MS/s
 # orbit of a signal: the almanac of the system on L1 (stage 10: L5 band; B1I)
 ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "b1i": "beidou",
-                "e5b": "galileo", "b2b": "beidou", "l2c": "gps", "e6": "galileo"}
+                "e5b": "galileo", "b2b": "beidou", "l2c": "gps", "e6": "galileo",
+                "b3i": "beidou"}
 L5_LIVE_FS = 10e6
 # attempts to find a satellite again after a data gap: (wait since the attempt before [s],
 # integration [ms]). A satellite at 35 dB-Hz was found in 16 of 25 searches of 40 ms and
@@ -1187,6 +1193,11 @@ class LiveChannel:
         return self.system == "b1i"
 
     @property
+    def d1msg(self) -> bool:
+        """The D1/D2 message: B1I and B3I (stage 19)."""
+        return self.system in ("b1i", "b3i")
+
+    @property
     def glonass(self) -> bool:
         return self.system == "glonass"
 
@@ -2042,6 +2053,9 @@ class LiveReceiver:
         if system == "b1i":
             from .b1itracking import tracker_class
             cls = tracker_class(f["prn"])             # GEO: D2 tracker (beta)
+        elif system == "b3i":
+            from .b3itracking import tracker_class as b3i_class
+            cls = b3i_class(f["prn"])
         period = self.fs / per_s / (1 + f["doppler"] / CARRIER.get(system, F_L1)) \
             * SEARCH_PERIOD_MS.get(system, 1)
         m = max(0, int(np.ceil((target - f["code_start"]) / period)))
@@ -2243,7 +2257,7 @@ class LiveReceiver:
             if self.ring.end < lc.next_nav or lc.tracker.bit_boundary is None:
                 continue
             lc.next_nav = self.ring.end + int(self.par.nav_every_s * self.fs)
-            if lc.system in E5B_BAND + L2_BAND and self._mark_check(lc):
+            if lc.system in E5B_BAND + L2_BAND + B3_BAND and self._mark_check(lc):
                 return                           # a gap: all channels start anew
             if lc.galileo or lc.system == "e5b":
                 self._navigation_galileo(lc)
@@ -2251,7 +2265,7 @@ class LiveReceiver:
             if lc.beidou:
                 self._navigation_beidou(lc)
                 continue
-            if lc.b1i:
+            if lc.d1msg:
                 self._navigation_b1i(lc)
                 continue
             if lc.glonass:
@@ -2327,7 +2341,7 @@ class LiveReceiver:
 
     def _mark_check(self, lc: LiveChannel) -> bool:
         """E5b band: a gap of whole code periods (B2b has no secondary code, CS4 of
-        E5b resolves 4 ms only) keeps the tracking alive, but moves the time
+        E5b resolves 4 ms only; B3I: NH20 20 ms, a GEO none) keeps the tracking alive, but moves the time
         marks of later messages against the earlier ones. Compare the newest
         with the oldest kept; True if a gap was found and handled."""
         if lc.system == "e5b":
@@ -2336,6 +2350,9 @@ class LiveReceiver:
                                       and p.fields.get("time_field") == 2)]
         elif lc.system == "l2c":                     # CL repeats after 1.5 s only
             marks = [(m.period, m.t_start) for m in lc.l5msgs.values()]
+        elif lc.system == "b3i":                     # D2: the SOW is that of subframe 1
+            geo = b3i_mod.is_geo(lc.tracker.prn)
+            marks = [(k, m.sow) for k, m in lc.d1.items() if not geo or m.fra_id == 1]
         else:
             marks = [(m.period, m.sow) for m in lc.l5msgs.values()]
         if len(marks) < 2 or self._jump_until >= self.ring.end / self.fs:
@@ -2437,6 +2454,8 @@ class LiveReceiver:
         acc = d1nav.D1Channel(prn=lc.tracker.prn,
                               subframes=[lc.d1[k] for k in sorted(lc.d1)])
         d1nav._assemble(acc)
+        if lc.system == "b3i":
+            d1nav.as_system(acc, "b3i")                       # clock without T_GD
         if geo:                                               # D2: corrections (beta)
             self.d2.add(acc.subframes, lc.tracker.prn)
             n = self.d2.counts()
@@ -2824,7 +2843,7 @@ class LiveReceiver:
         def to_gps(lc, t):
             """System time of the satellite → GPS time, as in _position."""
             return t - (po.ggto_s(self.ggto, t) if lc.system in ("e5a", "e5b") else
-                        po.bgto_s(self.bgto, t) if lc.system in ("b2a", "b2b") else 0.0)
+                        po.bgto_s(self.bgto, t) if lc.system in ("b2a", "b2b", "b3i") else 0.0)
 
         if not have:
             self._pilot_time([lc for lc in need if lc.system == "l2c"], last, rx, newest)
@@ -2955,7 +2974,7 @@ class LiveReceiver:
             tow, period_s = lc.time_mark[1], 1.0 / lc.periods_per_s
             if lc.galileo or lc.system in ("e5a", "e5b"):
                 tow -= po.ggto_s(self.ggto, tow)                 # GST -> GPS time
-            elif lc.beidou or lc.b1i or lc.system in ("b2a", "b2b"):
+            elif lc.beidou or lc.d1msg or lc.system in ("b2a", "b2b"):
                 tow -= po.bgto_s(self.bgto, tow)                 # BDT + 14 s -> GPS time
             eph = lc.eph
             if self.sbas is not None and lc.gps and "prn" not in eph:
@@ -3067,7 +3086,7 @@ class LiveReceiver:
             n_has = sum(1 for _, p in self._e6_pages.get(lc.prn, ()) if p is not None)
             state = (f"C/NAV: {len(lc.has_seen)} pages, HAS {n_has}" if lc.has_seen
                      else "PLL, waiting for a C/NAV page (1 s)")
-        elif lc.l5band and lc.system != "e5b":
+        elif lc.l5band and lc.system not in ("e5b", "b3i"):
             what = {"l5": "a message (6 s)", "e5a": "a page (10 s)", "b2a": "a frame (3 s)",
                     "b2b": "a frame (1 s)", "l2c": "a message (12 s)"}
             state = (lc.l5note or "ephemeris") if lc.l5msgs else \
@@ -3075,7 +3094,7 @@ class LiveReceiver:
         elif lc.glonass:
             state = (f"ephemeris (strings {lc.glo_have})" if lc.glo_have else
                      "PLL, searching time marks (2 s)")
-        elif lc.b1i:
+        elif lc.d1msg:
             have = sorted({sf.fra_id for sf in lc.d1.values()})
             state = (f"ephemeris (subframes {have})" if have else
                      "PLL, searching preamble (D1)")
@@ -3103,7 +3122,7 @@ class LiveReceiver:
             "doppler": float(d["f_carrier"][n - 1]) if n else None,
             "lock": float(lock[-1]) if lock.size else None,
             "subframes": len(lc.pages) if lc.galileo or lc.system == "e5b" else
-            (len(lc.frames) if lc.beidou else len(lc.d1) if lc.b1i else
+            (len(lc.frames) if lc.beidou else len(lc.d1) if lc.d1msg else
              len(lc.l5msgs) if lc.l5band else len(lc.subframes)),
             "ephemeris": lc.eph_source if lc.eph is not None else "",
             "az": az_el[0] if az_el else None, "el": az_el[1] if az_el else None,
@@ -3230,6 +3249,7 @@ class LiveReceiver:
                 "isb_b2a_m": last.isb_b2a_m,
                 "isb_e5b_m": last.isb_e5b_m,
                 "isb_b2b_m": last.isb_b2b_m,
+                "isb_b3i_m": last.isb_b3i_m,
                 "space_weather": None if self.space is None else self.space.summary(),
                 "integrity": last.integrity,
             }

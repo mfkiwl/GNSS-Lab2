@@ -68,9 +68,10 @@ class Band:
 L5_BAND = ("l5", "e5a", "b2a")            # 1176.45 MHz, stage 10
 E5B_BAND = ("e5b", "b2b")                 # 1207.14 MHz, stage 14
 L2_BAND = ("l2c",)                        # 1227.60 MHz, stage 15 (1.023 Mchip/s)
-FAST_CODES = L5_BAND + E5B_BAND
+B3_BAND = ("b3i",)                        # 1268.52 MHz, stage 19 (BeiDou B3I, D1/D2)
+FAST_CODES = L5_BAND + E5B_BAND + B3_BAND
 E6_BAND = ("e6",)                         # 1278.75 MHz, stage 17 (HAS corrections only)
-OWN_BANDS = FAST_CODES + L2_BAND + E6_BAND  # modern signals in a band of their own
+OWN_BANDS = FAST_CODES + L2_BAND + E6_BAND  # signals in a band of their own
 
 G2_BASE, G2_STEP = 1246e6, 437.5e3       # GLONASS L2OF: 1246 MHz + k · 437.5 kHz
 
@@ -105,8 +106,9 @@ BANDS: Dict[str, Band] = {b.name: b for b in (
         Signal("GLONASS L2OF", G2_BASE, 0.511e6, "planned", "FDMA k = −7 … +6, 437.5 kHz"),
     )),
     Band("b3", "BeiDou B3I", 1268.52e6, 20e6, 20e6, (
-        Signal("BeiDou B3I", 1268.52e6, 10.23e6, "planned", "D1/D2"),
-    )),
+        Signal("BeiDou B3I", 1268.52e6, 10.23e6, "done",
+               "stage 19: B3I tracked, D1 and D2 (beta), clock without T_GD"),
+    ), "gnsslab pos FILE --system b3i"),
     Band("e6", "Galileo E6", 1278.75e6, 12e6, 10e6, (
         Signal("Galileo E6-B/C", 1278.75e6, 5.115e6, "planned",
                "stage 17: E6-B/C tracked, C/NAV and HAS messages (gnsslab has); no position yet"),
@@ -149,6 +151,8 @@ def band_for_system(system: str) -> Band:
         return get("e5b")
     if "l2c" in parts:
         return get("l2")
+    if "b3i" in parts:
+        return get("b3")
     if "glonass" in parts:
         return get("glonass")
     return get("l1")

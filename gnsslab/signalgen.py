@@ -86,7 +86,9 @@ class SatSignal:
                                    # (nav_tow_s = GPS time) and the pilot CL in turns;
                                    # "e6" (Galileo E6, 1278.75 MHz, stage 17): E6-B with
                                    # 1-ms C/NAV symbols carrying HAS pages (nav_tow_s = GST)
-                                   # and E6-C with CS100, s = (e_B − e_C)/√2
+                                   # and E6-C with CS100, s = (e_B − e_C)/√2;
+                                   # "b3i" (BeiDou B3I, 1268.52 MHz, stage 19): as "b1i"
+                                   # with the 10230-chip code at 10.23 Mcps
 
 
 @dataclass
@@ -148,6 +150,9 @@ def carrier_of(system: str, prn: int = 0) -> float:
     if system == "b1i":
         from .b1i import F_CARRIER
         return F_CARRIER
+    if system == "b3i":
+        from .b3i import F_B3I
+        return F_B3I
     return F_L1
 
 
@@ -155,7 +160,7 @@ def chip_rate_of(system: str) -> float:
     if system == "e6":
         from .e6 import F_CHIP as F_E6_CHIP
         return F_E6_CHIP
-    if system in ("l5", "e5a", "b2a", "e5b", "b2b"):
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "b3i"):
         from .l5 import F_CHIP as F_L5_CHIP
         return F_L5_CHIP
     if system == "glonass":
@@ -187,7 +192,7 @@ class Generator:
         self.frame_lead = []      # BeiDou: code periods since the last frame start at sample 0
         for s in sz.sats:
             lead = 0
-            if s.system == "b1i":
+            if s.system in ("b1i", "b3i"):
                 from . import d1nav
                 r = np.random.default_rng(s.seed if s.seed is not None else
                                           (None if sz.seed is None else sz.seed * 100 + s.prn))
@@ -393,6 +398,9 @@ class Generator:
             elif s.system == "b1i":
                 from .b1i import b1i_code
                 self.codes.append(b1i_code(s.prn))
+            elif s.system == "b3i":
+                from .b3i import code as b3i_code
+                self.codes.append(b3i_code(s.prn))
             elif s.system == "glonass":
                 from .glonass import code as glo_code
                 self.codes.append(glo_code())
@@ -421,7 +429,8 @@ class Generator:
                 self.codes.append((e6_code(s.prn, "B"), e6_code(s.prn, "C"), secondary_c(s.prn)))
             else:
                 raise ValueError(f"unknown system {s.system!r} "
-                                 "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, l2c, e6)")
+                                 "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, "
+                                 "l2c, e6, b3i)")
         # jammers: own random generator so that the base noise stays unchanged
         self.rng_jam = np.random.default_rng(None if sz.seed is None else sz.seed + 7919)
 
@@ -458,8 +467,9 @@ class Generator:
         s = self.sz.sats[i]
         idx = np.floor(self.expected_chips(i, sample)).astype(np.int64)
         b = self.bits[i]
-        if s.system == "b1i":
-            from . import b1i as b1
+        if s.system in ("b1i", "b3i"):
+            from . import b1i, b3i
+            b1 = b3i if s.system == "b3i" else b1i
             ms = np.floor_divide(idx, b1.CODE_LEN) + self.frame_lead[i]
             return b[np.floor_divide(ms, 2 if b1.is_geo(s.prn) else 20) % len(b)]
         period = np.floor_divide(idx, CODE_LEN) + s.bit_offset_ms
@@ -561,8 +571,9 @@ class Generator:
                 part = a * env * np.exp(1j * (2 * np.pi * cycles + s.carrier_phase))
                 sig += part * _window(tau, s.start_s, s.end_s)
                 continue
-            if s.system == "b1i":
-                from . import b1i as b1
+            if s.system in ("b1i", "b3i"):
+                from . import b1i, b3i
+                b1 = b3i if s.system == "b3i" else b1i
                 ms = np.floor_divide(code_idx, b1.CODE_LEN) + self.frame_lead[i]
                 if b1.is_geo(s.prn):                     # D2: 2-ms bits, no NH code
                     env = code[code_idx % b1.CODE_LEN] * bits[np.floor_divide(ms, 2) % len(bits)]

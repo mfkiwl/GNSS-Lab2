@@ -29,6 +29,8 @@ Besides GPS L1 the bands of their own are supported (find_gaps(band=…)):
   whole ms;
 * "l2c" – the CM code of GPS L2C. It is 20 ms long, so one step of the search is
   20 ms instead of 1 ms: the moment is found to 20 ms, the length modulo 20 ms;
+* "b3i" – BeiDou B3I. Its data bits run on top of the NH code (GEO: 2-ms bits
+  without one): it shows the gap, but not its whole ms;
 * "glonass" – the channels of the G1 band, each at its carrier offset. The sign
   changes of the meander give the whole ms modulo 20.
 
@@ -92,13 +94,15 @@ class _Sig:
 
 
 BANDS = {"gps": ("gps",), "l5": ("l5", "e5a", "b2a"), "glonass": ("glonass",),
-         "e5b": ("e5b", "b2b"), "l2c": ("l2c",)}
+         "e5b": ("e5b", "b2b"), "l2c": ("l2c",), "b3i": ("b3i",)}
 PERIOD_MS = {"l2c": 20}                   # code period of the search, 1 ms for the others
 
 
 def band_of(fc: Optional[float]) -> str:
     """Band of the gap search for a centre frequency ("gps" if unknown)."""
-    from . import e5b, glonass, l2c, l5
+    from . import b3i, e5b, glonass, l2c, l5
+    if fc and abs(fc - b3i.F_B3I) < 5e6:
+        return "b3i"
     if fc and abs(fc - l2c.F_L2) < 5e6:
         return "l2c"
     if fc and abs(fc - l5.F_L5) < 10e6:
@@ -113,14 +117,15 @@ def band_of(fc: Optional[float]) -> str:
 def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Optional[float],
              report) -> List[_Sig]:
     """Search for the satellites of the band at skip_ms."""
-    from . import b2a, b2b, e5a, e5b, glonass, l2c, l5
+    from . import b2a, b2b, b3i, e5a, e5b, glonass, l2c, l5
     from .acquisition import AcqParams, staged_search
     from .position import sat_id
     out = []
     for system in BANDS[band]:
         par = {"gps": AcqParams, "l5": l5.acq_params, "e5a": e5a.acq_params,
                "b2a": b2a.acq_params, "glonass": glonass.acq_params,
-               "e5b": e5b.acq_params, "b2b": b2b.acq_params, "l2c": l2c.acq_params}[system](fs=fs)
+               "e5b": e5b.acq_params, "b2b": b2b.acq_params, "l2c": l2c.acq_params,
+               "b3i": b3i.acq_params}[system](fs=fs)
         res, _ = staged_search(path, fmt, par, skip_ms=skip_ms, report=report)
         for k in res.found():
             q, sec, off = k.prn, None, 0.0
@@ -142,6 +147,9 @@ def _signals(path: str, fmt: str, fs: float, band: str, skip_ms: float, fc: Opti
             elif system == "l2c":
                 code = lambda fs, n, q=q: l2c.sampled_code(q, fs, n)
                 sec = np.ones(1, np.float32)     # a symbol per CM period, as B2b
+            elif system == "b3i":
+                code = lambda fs, n, q=q: b3i.sampled_code(q, fs, n)
+                sec = np.ones(1, np.float32)     # data bits on NH: whole periods, no edges
             elif system == "glonass":
                 code = lambda fs, n: glonass.sampled_code(fs, n)
                 off = glonass.offset(q, fc or glonass.F_CENTER)
@@ -260,13 +268,13 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
               progress: Optional[Callable[[float], None]] = None,
               report=lambda s: None) -> GapReport:
     """Searches a recording for dropped samples (see module text). band: "gps"
-    (GPS L1), "l5", "e5b", "l2c" or "glonass"; fc: centre frequency, for the GLONASS channels."""
+    (GPS L1), "l5", "e5b", "l2c", "b3i" or "glonass"; fc: centre frequency, for the GLONASS channels."""
     total = sample_count(path, fmt)
     end = total if duration_s is None else min(total, int((start_s + duration_s) * fs))
     if band not in BANDS:
-        raise ValueError(f"unknown band {band!r} (gps, l5, e5b, l2c, glonass)")
+        raise ValueError(f"unknown band {band!r} (gps, l5, e5b, l2c, b3i, glonass)")
     chip = {"gps": F_CHIP, "l5": 10.23e6, "e5b": 10.23e6, "glonass": 0.511e6,
-            "l2c": F_CHIP}[band]
+            "l2c": F_CHIP, "b3i": 10.23e6}[band]
     period_ms = PERIOD_MS.get(band, 1)
     probe_ms = max(5, probe_ms // period_ms)     # from here on in code periods
     if tolerance is None:                        # jumps agree within 3/8 chip, ≥ 1.5 samples
