@@ -423,3 +423,29 @@ The satellites differ from run to run, so the horizontal errors compare only rou
 G04 on L2C (24–28 dB-Hz) and G16 (28–32 dB-Hz) were lost once each. Guard: normal, no
 finding. The second stream did not stop and there was no data gap, so waiting for a late
 stream and going on alone are checked by test only (a constant delay also by replay).
+
+## User interface with two real HackRFs (22 December 2026)
+
+17:47, 600 s, the real window with a script at the controls; L2C and L1/E1 as before.
+
+* **Operation:** Start took the right device for each band. Stop ended the run after
+  0.4 s, a second start worked, and closing the window while receiving took 0.2 s; no
+  process was left.
+* **Reception:** nothing dropped, compute load about 21 % of one core, also while the
+  tabs were changed. The window answered within 0.25 s at all times.
+* **Position:** first after 63.8 s, then every second until 547 s (483, none twice, none
+  left out); horizontal error 11.2 m (median), 95 % below 30.4 m, PDOP 5.1. Then E25 was
+  lost at 23 dB-Hz. G26, G27 and G31 on both bands and E10 are only four different
+  satellites, too few with the GPS–Galileo bias (PDOP 192): no position, and the reason
+  is reported.
+* **Display:** tab 6 shows the satellites of both devices, the tie and the guard; tab 5
+  position, sky and curves.
+
+**Open: tabs 2, 3 and 4 show only the first HackRF.** Search, tracking and navigation data
+of the second one are missing there.
+
+A first run at 17:29 does not count for the display: the test script stopped the whole
+program four times for about 8 s. It did show real gaps in both streams at once. The
+satellites mostly came back at once, the tie held and the guard stayed normal. **Open:**
+after one gap the position was off for three seconds, by up to 245 m, with only four
+satellites (PDOP 6.7); not yet investigated.
