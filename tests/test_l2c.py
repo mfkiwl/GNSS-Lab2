@@ -151,8 +151,8 @@ def test_time_from_the_pilot_after_a_gap():
     rx.ring.end = int(5 * rx.fs)
     rx.ggto = rx.bgto = None
 
-    def fill(wrong=0):
-        rx.solutions = [SimpleNamespace(ecef=pos + [1000.0, 0, 0], sample=0.0, t_gps=T0)]
+    def fill(wrong=0, moved=100.0):
+        rx.solutions = [SimpleNamespace(ecef=pos + [moved, 0, 0], sample=0.0, t_gps=T0)]
         truth = {}
         for i, s in enumerate(sz.sats):
             eph = cnav.example_ephemeris(s.prn, nav.toe_for(T0), 2448, "l2c")
@@ -176,9 +176,12 @@ def test_time_from_the_pilot_after_a_gap():
         assert lc.time_mark is lc.shared is not None
         assert abs(lc.time_mark[1] - lc.time_mark[0] / 1000 - truth[sid]) < 1e-6
     assert any("5.50 ms" in str(m) for m in rx.messages)
-    fill(wrong=1)                                                   # CL one position off
-    rx._share_time()
-    assert all(lc.time_mark is None for lc in rx.channels.values())
+    # CL one position off; or so far from the last position that 1.5 s more or less
+    # cannot be told apart: the messages have to give the time
+    for kw in ({"wrong": 1}, {"moved": 3000.0}):
+        fill(**kw)
+        rx._share_time()
+        assert all(lc.time_mark is None for lc in rx.channels.values())
 
 
 def test_live_replay_with_a_gap(tmp_path):
@@ -201,3 +204,45 @@ def test_live_replay_with_a_gap(tmp_path):
     assert rx.jumps == 1 and abs(rx.data_gaps[0]["t"] - 11.0) < 1.5, text
     assert text.count("back after the jump") == 4, text
     assert all(lc.tracker.pilot_start is not None for lc in rx.channels.values())
+
+
+@pytest.mark.parametrize("gap, unknown", [(6.5, True), (0.0055, True), (3.2, True), (0.0, False)])
+def test_time_from_the_pilot_after_a_gap_of_unknown_length(gap, unknown):
+    """The pilot repeats after 1.5 s: a longer gap was taken for its rest (replay of
+    22 Dec 2026: 6.5 s for 0.5 s, 15 km off). The codes of all satellites tell it."""
+    from gnsslab import live
+    f = po.maidenhead_square("JN58")
+    rx = po.lla_to_ecef(f["lat"], f["lon"], 75.0)
+    fs, t_last, dt = 4e6, T0 + 0.3, 8.0                          # last position 8 s ago
+    ephs = {p: nav.example_ephemeris(p, nav.toe_for(T0), 2448) for p in range(1, 33)}
+    sats = [p for p, e in ephs.items()
+            if po.signal_time(e, rx, T0, atmosphere=False)[2] > 15]
+    rng = np.random.default_rng(1)
+
+    def run(prns):
+        lcs, k = [], 5000
+        for p in prns:
+            t_sv = po.signal_time(ephs[p], rx, t_last + dt + gap, atmosphere=False)[0]
+            t_sv += rng.normal(0, 10.0) / 299792458.0            # code noise 10 m
+            # newest period k starts at whole ms of satellite time
+            ms = int(np.floor(t_sv * 1000))
+            lcs.append(SimpleNamespace(
+                prn=po.sat_id("l2c", p), eph=ephs[p], periods_per_s=1000, time_mark=None,
+                tracker=SimpleNamespace(pilot_start=k - ms % l2c.CL_MS), true=ms / 1000.0,
+                sample=(dt - (t_sv - ms / 1000.0)) * fs))
+        said = []
+        me = SimpleNamespace(fs=fs, report=said.append, **{
+            n: getattr(live.LiveReceiver, n) for n in
+            ("SHARE_TOL_S", "PILOT_KNOWN_S", "PILOT_FIT_S", "PILOT_NOISE_S", "PILOT_TRIES")})
+        live.LiveReceiver._pilot_time(me, lcs, SimpleNamespace(t_gps=t_last, sample=0.0), rx,
+                                      lambda lc: (k, lc.sample, 0))
+        return lcs, said
+    lcs, said = run(sats[:4])
+    assert len(said) == 1 and f"{1000 * gap:.2f}" in said[0].replace("-0.00", "0.00")
+    for lc in lcs:
+        assert lc.time_mark[0] == 5000 and abs(lc.time_mark[1] - lc.true) < 1e-6
+    # never a wrong time, whichever two satellites are there
+    for a in range(len(sats)):
+        for b in range(a):
+            for lc in run([sats[a], sats[b]])[0]:
+                assert lc.time_mark is None or abs(lc.time_mark[1] - lc.true) < 1e-6

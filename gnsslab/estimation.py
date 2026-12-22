@@ -264,6 +264,7 @@ class Ekf:
         self.x = np.zeros(8)
         self.p = np.eye(8)
         self.s: Optional[float] = None           # sample of the last epoch
+        self.rates_off = 0                       # epochs in a row whose Dopplers contradict it
 
     def init(self, sol: po.Solution, velocity: Optional[np.ndarray], drift: Optional[float]):
         self.x[:3] = sol.ecef
@@ -275,6 +276,7 @@ class Ekf:
         sd = 1.0 if drift is not None else 1e4
         self.p = np.diag([sp ** 2] * 3 + [sv ** 2] * 3 + [sp ** 2, sd ** 2])
         self.s = sol.sample
+        self.rates_off = 0
 
     def predict(self, dt: float) -> None:
         f = np.eye(8)
@@ -348,6 +350,19 @@ class Ekf:
         rm = np.array(r)
         s_diag = np.einsum("ij,jk,ik->i", hm, self.p, hm) + rm
         norm = np.abs(nu) / np.sqrt(s_diag)              # innovation in σ
+        rate = [i for i, k in enumerate(kind) if k[0] == "rate"]
+        off = len(rate) >= 3 and sum(norm[i] > par.gate for i in rate) > len(rate) / 2
+        self.rates_off = self.rates_off + 1 if off else 0
+        if self.rates_off >= 2:
+            # most satellites contradict the velocity twice in a row: it is wrong, not
+            # they – the gate would keep them out while the position runs away
+            self.rates_off = 0
+            self.p[3:6, :] = self.p[:, 3:6] = 0.0
+            self.p[7, :] = self.p[:, 7] = 0.0
+            self.p[range(3, 6), range(3, 6)] = 30.0 ** 2
+            self.p[7, 7] = 1e4 ** 2
+            s_diag = np.einsum("ij,jk,ik->i", hm, self.p, hm) + rm
+            norm = np.abs(nu) / np.sqrt(s_diag)
         code = [i for i, k in enumerate(kind) if k[0] == "code"]
         if len(code) > par.min_sats and sum(norm[i] > par.gate for i in code) > len(code) / 2:
             return None
@@ -620,11 +635,17 @@ class Estimator:
                                 isb_b3i_m=self.isb_b3i or 0.0)
         else:
             corr_f = corr
+        # velocity to start the filter with: only one that a fifth satellite confirms.
+        # With four a slipped carrier goes unnoticed (live 22 Dec 2026 after a data gap:
+        # 90 m/s taken as good to 1 m/s, 245 m off three seconds later)
+        start_v = None
         if snapshot is not None and rates:
             v = solve_velocity(snapshot, ephs, raw, rates, corr, par.max_rate_residual,
                                device=[p for p in device if p in raw])
             if v is not None:
                 snapshot.velocity, snapshot.drift_mps = v[0], v[1]
+                start_v = v[0] if len(v[2]) > 4 else None
+        start_d = snapshot.drift_mps if start_v is not None else None
 
         if par.solver == "ls":
             if not par.smoothing:
@@ -647,7 +668,7 @@ class Estimator:
         if not self.initialized:
             if snapshot is None:
                 return None, None
-            self.ekf.init(snapshot, snapshot.velocity, snapshot.drift_mps)
+            self.ekf.init(snapshot, start_v, start_d)
             self.initialized = True
             self.restarts += 1
             self.last_full = self.full_since = s
@@ -673,7 +694,7 @@ class Estimator:
             self.reset()
             if snapshot is None:
                 return None, None
-            self.ekf.init(snapshot, snapshot.velocity, snapshot.drift_mps)
+            self.ekf.init(snapshot, start_v, start_d)
             self.initialized = True
             self.restarts += 1
             self.last_full = self.full_since = s

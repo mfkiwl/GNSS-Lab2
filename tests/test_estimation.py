@@ -238,3 +238,49 @@ def test_oscillator_error_estimated(moving):
     off = es.Estimator(sz.fs, es.EstimatorParams(solver="ls", lo_estimate=False))
     po.positions(bad, sz.fs, 1.0, estimator=off)
     assert off.hatch.resets > 0
+
+
+def _run_with_slips(n_sats, slips, epochs=12):
+    """Filter at rest; slips {epoch: Hz}: error of one satellite's Doppler.
+    Returns the position error of each epoch [m]."""
+    rx, ephs, visible = _geometry(n_sats)
+    corr = po.Corrections(ionosphere=False, troposphere=False)
+    est = es.Estimator(1000.0, es.EstimatorParams(smoothing=False, lo_estimate=False))
+
+    class Fixed:
+        def __init__(self, prn):
+            self.prn, self.eph = prn, ephs[prn]
+
+        def t_sv(self, s):
+            return po.signal_time(self.eph, rx, T0 + s / 1000.0, atmosphere=False)[0]
+
+        def doppler(self, s, *a):
+            # code and carrier: change of the satellite time over 1 s
+            rate = (self.t_sv(s + 500.0) - self.t_sv(s - 500.0)) - 1.0
+            slip = slips.get(round(s / 1000.0), 0.0) if self.prn == visible[0] else 0.0
+            return rate * C / es.LAMBDA + slip
+
+        def phase(self, s):
+            return None
+
+        def cn0_at(self, s):
+            return 30.0
+
+    chans, out = [Fixed(p) for p in visible], []
+    for k in range(epochs):
+        sol, _ = est.epoch(chans, k * 1000.0, T0 + k, corr)
+        out.append(float(np.linalg.norm(sol.ecef - rx)))
+    return out
+
+
+def test_slipped_carrier_at_the_start_of_the_filter():
+    """Live 22 Dec 2026, two HackRFs after a data gap: with four satellites one wrong
+    Doppler started the filter at 90 m/s; the good ones were then rejected as outliers
+    and the position ran away for three seconds."""
+    assert max(_run_with_slips(4, {})) < 1.0
+    assert max(_run_with_slips(4, {0: 120.0})) < 5.0
+    # the second epoch is wrong too: two epochs of contradiction, then the filter follows
+    err = _run_with_slips(4, {1: 120.0})
+    assert max(err[5:]) < 20.0 and err[-1] < 5.0
+    # one slip while the filter runs is still ignored
+    assert max(_run_with_slips(4, {6: 120.0})) < 5.0

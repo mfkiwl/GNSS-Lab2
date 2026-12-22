@@ -2885,27 +2885,57 @@ class LiveReceiver:
         """L2C after a data gap: the CL code starts at every multiple of 1.5 s of GPS
         time, so a tracked pilot gives the time but for multiples of 1.5 s. These
         follow from the last position and the sample count, which a gap shifts by
-        its length (some ms). No message of 12 s has to be awaited. All satellites –
-        two at least – must show the same shift to 0.1 ms."""
+        its length. No message of 12 s has to be awaited. All satellites – two at
+        least – must show the same shift to 0.1 ms.
+
+        A gap whose length nobody knows may be longer than half of the 1.5 s (replay
+        22 Dec 2026: 6.5 s taken for 0.5 s, position 15 km off). The satellites have
+        moved on differently in each 1.5 s, by some 100 m: only the right multiple
+        puts all their codes in line with the last position. If that is not clear,
+        the messages have to give the time."""
         period = l2c_mod.CL_MS / 1000.0
-        found = []
+        ready = []
         for lc in need:
             x, start = newest(lc), lc.tracker.pilot_start
             if x is None or start is None:
                 continue
             k, sample, _ = x
-            t = last.t_gps + (sample - last.sample) / self.fs
-            t_sv = po.signal_time(lc.eph, rx, t, atmosphere=False)[0]
-            phase = ((k - start) % l2c_mod.CL_MS) / lc.periods_per_s
-            t_code = round((t_sv - phase) / period) * period + phase
-            found.append((t_code - t_sv, lc, k, t_code))
-        shifts = [f[0] for f in found]
-        if len(found) < 2 or max(shifts) - min(shifts) > self.SHARE_TOL_S:
+            ready.append((lc, k, last.t_gps + (sample - last.sample) / self.fs,
+                          ((k - start) % l2c_mod.CL_MS) / lc.periods_per_s))
+        if len(ready) < 2:
             return
+
+        def at(gap):
+            """(gap + rest [s], satellite, code period, its time) for a gap of this length."""
+            out = []
+            for lc, k, t, phase in ready:
+                t_sv = po.signal_time(lc.eph, rx, t + gap, atmosphere=False)[0]
+                t_code = round((t_sv - phase) / period) * period + phase
+                out.append((gap + t_code - t_sv, lc, k, t_code))
+            return out
+
+        def spread(f):
+            return max(x[0] for x in f) - min(x[0] for x in f)
+        found = at(0.0)
+        if spread(found) > self.SHARE_TOL_S:
+            return
+        rest = float(np.median([f[0] for f in found]))
+        if abs(rest) > self.PILOT_KNOWN_S or spread(found) > self.PILOT_FIT_S:
+            tries = sorted((at(rest + i * period) for i in range(self.PILOT_TRIES)
+                            if rest + i * period > -self.PILOT_KNOWN_S), key=spread)
+            if spread(tries[0]) > self.PILOT_FIT_S or \
+                    spread(tries[1]) < 3.0 * max(spread(tries[0]), self.PILOT_NOISE_S):
+                return
+            found = tries[0]
+        shifts = [f[0] for f in found]
         for _, lc, k, t_code in found:
             lc.time_mark = lc.shared = (k, t_code % nv.WEEK_S)
         self.report(f"time taken from the pilot codes (gap of {1000 * np.median(shifts):.2f} ms): "
                     + ", ".join(po.sat_label(f[1].prn) for f in found))
+
+    # _pilot_time: a shift below this is no unknown gap (the samples were counted) [s];
+    # codes in line with the last position; their noise after 1 s; lengths tried (60 s)
+    PILOT_KNOWN_S, PILOT_FIT_S, PILOT_NOISE_S, PILOT_TRIES = 2e-5, 1.5e-6, 1e-7, 40
 
     def _position(self) -> None:
         if self.ring.end < self.next_pos:

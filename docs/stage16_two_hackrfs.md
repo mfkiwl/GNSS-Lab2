@@ -448,6 +448,32 @@ like the others; tab 2 says what each device is searching. Checked with the reco
 
 A first run at 17:29 does not count for the display: the test script stopped the whole
 program four times for about 8 s. It did show real gaps in both streams at once. The
-satellites mostly came back at once, the tie held and the guard stayed normal. **Open:**
-after one gap the position was off for three seconds, by up to 245 m, with only four
-satellites (PDOP 6.7); not yet investigated.
+satellites mostly came back at once, the tie held and the guard stayed normal. After
+one gap the position was off for three seconds, by up to 245 m, with only four satellites
+(PDOP 6.7); the cause is found and corrected, see below.
+
+## After a data gap: position running away, wrong time (22 December 2026)
+
+**The 245 m.** The first position after the gap was right; then it moved away at some
+90 m/s for three seconds until the filter started anew. The filter starts from the
+velocity of the first epoch. With four satellites nothing contradicts a wrong Doppler (a
+carrier that slips just after re-acquisition), yet the velocity was taken as good to
+1 m/s, and the correct Dopplers that followed were rejected as outliers. That fits the
+course of the position; the Dopplers themselves were not recorded. The code is not the
+cause: 61 re-acquisitions in the recording of 21 December were within 16 m after 1 s. Now
+
+* the filter starts with a velocity only if a fifth satellite confirms it, otherwise with
+  an open one,
+* when most Dopplers contradict the velocity in two epochs in a row, the velocity is
+  given up, not the Dopplers.
+
+**Found on the way: 15 km off after a gap of unknown length** (samples lost before they
+reach the program, not counted). After a gap L2C takes the time from the pilot code, which
+repeats after 1.5 s; a gap of 6.5 s was taken for its rest of 0.5 s. Now the length is the
+one that puts the codes of all satellites in line with the last position – they move on
+differently in each 1.5 s. If that is not clear, the receiver waits for the messages.
+Replay of the recordings with 6.5 s cut out of both: length found as 6500.00 ms, position
+within 8 m horizontally (before: 15 km).
+
+Open: after such a gap the tie of the second HackRF can take up to a minute to return (four
+satellites with PDOP 22 determine it poorly). Not yet seen in a live run.
