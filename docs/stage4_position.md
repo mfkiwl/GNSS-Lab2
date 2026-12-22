@@ -196,7 +196,7 @@ EGM96 of the NGA (grid of 0.25°, `data/geoid`, 0.7 MB).
 * Tabs 5 and 6 and the command line show both heights; saved results contain `height`
   (ellipsoid) and `height_msl` (sea level).
 * For the *Exact position* one selects what its height refers to. Default: above sea
-  level. **Whoever had entered a height above the ellipsoid before has to switch once.**
+  level.
 * Check against published examples (MathWorks, GeographicLib) in North America, Africa
   and the Middle East: 0 to 7 cm difference. National height systems differ from EGM96 by
   up to a metre or so, more in a few places – well below the scatter of the fixes.
