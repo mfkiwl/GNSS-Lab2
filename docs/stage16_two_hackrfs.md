@@ -444,7 +444,7 @@ stream and going on alone are checked by test only (a constant delay also by rep
 In this run tabs 2, 3 and 4 showed only the first HackRF. **Since then they show both:**
 satellites of the second one follow in the tables and curves, marked (B), and can be chosen
 like the others; tab 2 says what each device is searching. Checked with the recordings of
-21 December replayed in the interface, not yet in a live run.
+21 December replayed in the interface, then live (21:28, below).
 
 A first run at 17:29 does not count for the display: the test script stopped the whole
 program four times for about 8 s. It did show real gaps in both streams at once. The
@@ -476,4 +476,20 @@ Replay of the recordings with 6.5 s cut out of both: length found as 6500.00 ms,
 within 8 m horizontally (before: 15 km).
 
 Open: after such a gap the tie of the second HackRF can take up to a minute to return (four
-satellites with PDOP 22 determine it poorly). Not yet seen in a live run.
+satellites with PDOP 22 determine it poorly). The corrections have not met a real gap yet.
+
+## Live run in the interface after these changes (22 December 2026, 21:28)
+
+600 s, L2C and L1/E1 as before, few satellites in view (GPS: G01 on both bands, G08 weak).
+
+* **Tabs 2 to 4** showed the satellites of both devices from the first minute to the end;
+  G01, received by both, is listed twice, once with (B).
+* Nothing dropped, compute load about 14 % of one core, guard normal; Stop after 0.4 s,
+  second start and closing while receiving as before.
+* Tied after 120 s, first position after 120.8 s, then every second to the end (485, none
+  twice, none left out). Horizontal error 6.2 m (median), 95 % below 13.8 m.
+* The first six positions, five satellites with PDOP 29, were up to 142 m off
+  horizontally and 195 m in height; right from the sixth satellite on.
+* The height was up to some 65 m too low around 400 s, with PDOP 4.6 (cause open).
+* No data gap occurred: the two corrections above remain tested by replay only.
+* Cosmetic: with three systems the labels under the bars of tab 2 overlap.
