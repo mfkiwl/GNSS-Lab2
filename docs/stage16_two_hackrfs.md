@@ -566,6 +566,29 @@ double-peak check scale down interference pulses
 * The estimated error of the radar view fitted this time: 82 % of the positions were nearer
   than the value, all but 1 % within 1.5 times.
 
+## Live run with the narrow search and a real gap (23 December 2026, 15:35)
+
+Ten minutes, the same setup, with the search near the expected Doppler
+([stage 5](stage5_live.md#search-prediction)).
+
+* First position after 52.8 s, up to twelve satellites (PDOP 2.9). In the undisturbed part
+  the horizontal error was 3.9 m (median), 95 % below 24.4 m, the height 1.6 m too low
+  (median) – with more satellites and better geometry than in the runs before.
+* **From 183 to 222 s both receivers lost 25.8 s of signal**, in 132 pieces: other programs
+  (several builds and three emulators, started on the same computer at that time) took the
+  computing time. Without them the load was 30 % of a core.
+* It was the first real gap with two HackRFs. The first HackRF had its four L2C satellites
+  back within a second after each jump and gave a position again at 222 s. No position
+  was given in between, from 194 s on.
+* With only four satellites (PDOP 16) the first positions were 96 m off and came down to
+  13 m within 13 s. **The mark "weak satellite geometry" appeared live for the first time**
+  and stood there until the second HackRF helped again.
+* The second HackRF lost all satellites. Its wide Galileo search took 57 s and held up the
+  GPS search, so its satellites came back only at 280 to 284 s; the new tie stood at 297 s,
+  2 µs beside the old one, and the position was normal again (nine satellites at 338 s).
+  The measured offset of the crystal is forgotten when all satellites are lost; keeping it
+  would allow the narrow search here as well.
+
 ## Does the ionosphere explain the position error?
 
 No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and

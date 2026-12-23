@@ -142,7 +142,13 @@ one, in a third of the time or less (Galileo 13–15 s → 4–5 s, GPS 2.3 s �
 measured Doppler lay within 90 Hz of the expected one. Replayed in real time, the first
 Galileo search took 1.1 s and had two satellites after 4.8 s; in the live run that
 recorded it, the wide one took 67 s (live, a search runs slower than in a replay, so the
-two times are not a direct comparison). Not yet checked live.
+two times are not a direct comparison).
+
+Live with two HackRFs (23 December 2026, 15:35; compared with the run an hour earlier
+without the narrow search): repeated Galileo searches of the second HackRF 8–20 s instead
+of 56–59 s, the full ones 52–57 s instead of 98 s, GPS 1–3 s instead of 8–10 s, L2C
+2–10 s instead of 7–27 s (once 16 s, while other programs loaded the computer; its one
+full search took 58 s).
 
 ## Results
 
