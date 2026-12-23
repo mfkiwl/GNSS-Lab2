@@ -498,7 +498,7 @@ that works in WGS-84/CGCS2000 and GPS time does not need them.
 `tools/iono_vs_ionex.py` reads an IONEX map and compares the vertical TEC of
 each broadcast model on its grid, for the map epochs within ±2 h of the
 reception (`tools/bdgim_vs_ionex.py` does the same for BDGIM alone). The
-reference is CODE's rapid map for 11 December 2026, computed after the fact
+reference is CODE's final map for 11 December 2026, computed after the fact
 from about 120 dual-frequency stations; the parameters are those received on
 that day (reception 17:20 UTC): BDGIM from B-CNAV1 page 1, Klobuchar from
 D1 subframe 1 and NeQuick G's ai0–ai2 from I/NAV word 5 of the wideband
@@ -511,17 +511,19 @@ values for GPS and Galileo. Model minus map, mean and RMS in TECU
 
 | Region, 16–19 UTC | map mean | Klobuchar GPS | Klobuchar D1 | BDGIM | NeQuick G |
 |---|---|---|---|---|---|
-| Europe (35–70° N, 10° W–30° E) | 6.7 | +12.2 / 13.6 | +7.0 / 7.9 | −1.7 / 2.3 | +1.7 / 3.1 |
-| 60° S–60° N (every 2nd grid point) | 20.9 | +1.1 / 8.9 | −1.7 / 7.2 | −2.1 / 5.3 | −0.1 / 6.1 |
+| Europe (35–70° N, 10° W–30° E) | 6.4 | +12.5 / 13.8 | +7.3 / 8.1 | −1.4 / 2.1 | +2.0 / 3.3 |
+| 60° S–60° N (every 2nd grid point) | 20.8 | +1.2 / 9.0 | −1.6 / 7.8 | −2.1 / 5.6 | −0.1 / 6.6 |
 
 In the European evening the map shows only 5–8 TECU; Klobuchar still has
 its daytime cosine there (it peaks at 14:00 local time and stays above the
 night value for at least ±5 h) on top of its constant 5 ns ≈ 9 TECU, so it
 overestimates by more than the whole delay. BDGIM follows the map to
-0.4 m RMS, NeQuick G to 0.5 m. Globally, where the day side dominates,
-Klobuchar is unbiased but scatters with 1.2–1.4 m RMS; BDGIM (0.9 m) and
-NeQuick G (1.0 m, without bias) are clearly better. Against CODE's predicted
-map of the day before the numbers hardly change (Europe: BDGIM −1.6 / 2.5,
+0.3 m RMS, NeQuick G to 0.5 m. Globally, where the day side dominates,
+Klobuchar is unbiased but scatters with 1.3–1.5 m RMS; BDGIM (0.9 m) and
+NeQuick G (1.1 m, without bias) are better. CODE's rapid map, used here until
+23 December 2026, gave the same picture: over Europe within 0.3 TECU, globally up to
+0.6 TECU less scatter. Against CODE's predicted
+map of the day before the numbers hardly change either (Europe: BDGIM −1.6 / 2.5,
 NeQuick G +1.8 / 3.2; global: BDGIM −2.7 / 6.0, NeQuick G −0.8 / 7.0): for
 this day the prediction was good. An
 earlier version of this section compared at 14–17 UTC, three hours before
@@ -731,5 +733,3 @@ like the band files (tests `tests/test_live_wide.py`).
   ionospheric grid over China) is a **beta** feature, tested only with
   synthetic signals (see above); it needs a real GEO recording from Asia or
   the Pacific.
-- The map comparison with CODE's final map (about two weeks later) instead
-  of the rapid one.

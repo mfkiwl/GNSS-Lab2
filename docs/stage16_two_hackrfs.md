@@ -546,3 +546,18 @@ window, as before.
   nearer than the value, 86 % within 1.5 times and all within twice the value. The error
   was again nearly constant, which the residuals cannot show
   ([stage 4](stage4_position.md#estimated-error-of-the-radar-view)).
+
+## Does the ionosphere explain the position error?
+
+No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and
+L1/E1) the
+delay of every satellite was taken from CODE's rapid map of that day and compared with the
+GPS broadcast model (Klobuchar, simplified also for Galileo); the differences were put
+through the geometry of each position.
+
+* Slant delay (median): 2.4 to 2.9 m by the map, 3.2 to 4.4 m by the model.
+* Position error caused by the difference: below 1 m horizontally, height 0.6 to 1.8 m too
+  low. The real errors were 6 to 10 m horizontally and 11 to 14 m too high (medians).
+
+So the ionosphere-free combination could not have helped much in these runs. More likely
+are reflections at the window and the one-sided view.
