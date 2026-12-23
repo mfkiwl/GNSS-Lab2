@@ -539,7 +539,7 @@ window, as before.
   from the exact position without a conversion by hand.
 * No position was marked as uncertain: PDOP was 8.5 at most in the medians over 30 s and
   never reached 15. The mark itself therefore has not been seen live yet.
-* Horizontal error 13.6 m (median), 95 % below 40.7 m; height 19 m too high (median).
+* Horizontal error 13.6 m (median), 95 % below 40.7 m; height 2 m too high (median).
   All satellites stood between south-west and west-north-west (PDOP 6 to 7): 29 m
   (median). With G10 as sixth L2C satellite from 350 s on (PDOP 2.6): 11 m.
 * The estimated error of the radar view was too small here: 19 % of the positions were
@@ -557,7 +557,12 @@ through the geometry of each position.
 
 * Slant delay (median): 2.4 to 2.9 m by the map, 3.2 to 4.4 m by the model.
 * Position error caused by the difference: below 1 m horizontally, height 0.6 to 1.8 m too
-  low. The real errors were 6 to 10 m horizontally and 11 to 14 m too high (medians).
+  low. The real errors were 6 to 10 m horizontally and 3 to 6 m too low (medians).
 
 So the ionosphere-free combination could not have helped much in these runs. More likely
 are reflections at the window and the one-sided view.
+
+The heights refer to the antenna: ground from a topographic map plus the height of the
+antenna above it, right to a few metres. Of 29 live runs since 17 December the median
+height was within 7 m of it in 22, the four long ones on L1 4 to 7 m too low. **When
+entering the exact position, use the height of the antenna, not that of the ground.**

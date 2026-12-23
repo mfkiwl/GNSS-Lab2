@@ -206,10 +206,11 @@ EGM96 of the NGA (grid of 0.25°, `data/geoid`, 0.7 MB).
 With few satellites in one part of the sky (PDOP 15 and more) tabs 5 and 6 (live), the
 status line of `gnsslab live` and the message of the first position mark the position as
 uncertain and name the error to expect: about 5 m per unit of PDOP. The figure comes from
-two live runs with the antenna indoors at a window (22 December 2026, 968 epochs): 68 % of
-the positions were within 4.4 and 5.0 m times PDOP in space, the six at PDOP 29 only
-within 7.2 m (95 %: 7.9 m). Outdoors it should be smaller (not measured). Around PDOP 10, reached after a good
-start, the Kalman filter still held 1.3 m times PDOP; therefore no mark there.
+three live runs with the antenna indoors at a window (22 and 23 December 2026, 1518
+epochs): 68 % of the positions were within 2.5, 4.5 and 5.0 m times PDOP in space, the six
+at PDOP 29 only within 7.7 m (95 %: 8.4 m). Outdoors it should be smaller (not measured).
+Around PDOP 10, reached after a good start, the Kalman filter still held 1.6 m times PDOP;
+therefore no mark there.
 
 ## Estimated error of the radar view
 
@@ -225,5 +226,5 @@ estimate about 63 % of the positions are nearer than the value.
 * Now the unknowns are counted correctly, and without a redundant satellite 2 m are
   assumed: 73 % on average, between 74 and 87 % whatever the number of redundant satellites.
 * **Limit:** in three runs with four to six satellites only 0 to 6 % were nearer. There
-  the error was nearly constant for the whole run (reflections, ionosphere); the residuals cannot
+  the error was nearly constant for the whole run (probably reflections); the residuals cannot
   show that. It was about twice the estimate, at worst (95 %) 3.5 times.

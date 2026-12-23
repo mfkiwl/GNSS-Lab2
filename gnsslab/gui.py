@@ -2118,7 +2118,8 @@ class PosTab(QtWidgets.QWidget):
                               "known location for the plausibility check (empty = none)"),
                              ("Exact position", self.exact,
                               "exactly known antenna position: latitude, longitude [° decimal] "
-                              "and height [m] – enables the radar view of the deviation "
+                              "and height of the antenna (not of the ground) [m] – "
+                              "enables the radar view of the deviation "
                               "(tabs 5 and live). Stored only on this computer."),
                              ("Its height is", self.exact_level,
                               "Maps and phones give the height above sea level, surveyed GNSS "

@@ -1211,9 +1211,9 @@ def check(z: dict, reference: str = REFERENCE_LOCATOR) -> List[dict]:
     return out
 
 
-#: From this PDOP on a position is marked as uncertain. Error in space per PDOP [m],
-#: from two live runs with the antenna indoors (22 Dec 2026, 968 epochs: 68 % within
-#: 4.4 and 5.0 m, at PDOP 29 7.2 m). Around PDOP 10 the filter still held 1.3 m.
+#: From this PDOP on a position is marked as uncertain. Error in space per PDOP [m]:
+#: in three live runs with the antenna indoors (22/23 Dec 2026) 68 % were within 2.5,
+#: 4.5 and 5.0 m, at PDOP 29 within 7.7 m. Around PDOP 10 the filter still held 1.6 m.
 WEAK_PDOP = 15.0
 ERROR_PER_PDOP_M = 5.0
 
