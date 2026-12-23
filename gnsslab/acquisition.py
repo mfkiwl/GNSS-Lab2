@@ -249,6 +249,19 @@ def samples_per_ms(fs: float) -> int:
     return n
 
 
+def limit_pulses(iq: np.ndarray, n: int) -> np.ndarray:
+    """Milliseconds (n samples) with more than the usual power are scaled down
+    to the median: a single one with a strong interference pulse would otherwise
+    dominate the sum of the powers, and its noise alone passes for a satellite."""
+    x = iq.reshape(-1, n)
+    power = np.mean(x.real ** 2 + x.imag ** 2, axis=1)
+    usual = float(np.median(power))
+    if usual <= 0.0:
+        return iq
+    gain = np.sqrt(usual / np.maximum(power, usual)).astype(np.float32)
+    return (x * gain[:, None]).reshape(-1)
+
+
 def correlate(iq: np.ndarray, fs: float, ms: int, dopplers: np.ndarray,
               prns: Sequence[int], code_doppler: bool = True,
               surface_prns: Sequence[int] = (), max_elements: int = 1 << 22,
@@ -269,7 +282,8 @@ def correlate(iq: np.ndarray, fs: float, ms: int, dopplers: np.ndarray,
         raise ValueError(f"Too few samples: {iq.size} < {n * max(ms, 1)}")
     prns = list(prns)
     P, D = len(prns), len(dopplers)
-    blocks = np.ascontiguousarray(iq[: n * ms].reshape(ms, n), dtype=np.complex64)
+    blocks = np.ascontiguousarray(limit_pulses(iq[: n * ms], samples_per_ms(fs)).reshape(ms, n),
+                                  dtype=np.complex64)
 
     if replicas is None:
         replicas = lambda prn, fs_, n_: sampled_code(prn, fs_, n_)[None, :]  # noqa: E731

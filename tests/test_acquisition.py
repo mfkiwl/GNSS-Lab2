@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from gnsslab.acquisition import AcqParams, acquire, refine
+from gnsslab.acquisition import AcqParams, acquire, limit_pulses, refine
 from gnsslab.constants import CODE_LEN, F_L1
 from gnsslab.signalgen import SatSignal, Scenario, generate, quantize_int8, random_scenario
 
@@ -53,6 +53,28 @@ def test_noise_only_no_false_alarms():
         res = acquire(_signal(sz, 20), AcqParams())
         assert res.found() == []
         assert res.offset_hz is None
+
+
+def test_pulses_are_no_satellites():
+    """One millisecond with ten times the power: no false detection, none lost."""
+    sz = random_scenario(5, ppm=0.5, seed=7, cn0_range=(40, 46))
+    rng = np.random.default_rng(2)
+    for k in (3, 12):
+        x = _signal(sz, 20)
+        rms = np.sqrt(np.mean(np.abs(x) ** 2))
+        x[k * N:(k + 1) * N] += 3.0 * rms / np.sqrt(2) * (
+            rng.standard_normal(N) + 1j * rng.standard_normal(N)).astype(x.dtype)
+        res = acquire(x, AcqParams())
+        assert {c.prn for c in res.channels if c.detected} == {s.prn for s in sz.sats}
+
+
+def test_limit_pulses():
+    x = np.ones(5 * N, np.complex64)
+    x[N:2 * N] *= 4.0                                   # pulse
+    x[3 * N:4 * N] = 0.0                                # gap: stays empty
+    y = limit_pulses(x, N)
+    assert np.allclose(np.abs(y.reshape(5, N)).mean(axis=1), [1, 1, 1, 0, 1])
+    assert not limit_pulses(np.zeros(3 * N, np.complex64), N).any()
 
 
 def test_cn0_estimate():

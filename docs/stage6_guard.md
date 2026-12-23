@@ -83,12 +83,13 @@ masked out. If the receiver follows the weaker of the two peaks, the finding
 says so. Without a spoofer the second peak reaches at most z ≈ 5.5 in the
 noise; the alarm starts at 9.
 
-Every millisecond enters with the same power (since 23 December 2026). Before,
+A millisecond with more than the usual power is scaled down to the median, as in
+every satellite search (`docs/stage1_acquisition.md`, since 23 December 2026). Before,
 one millisecond with a strong interference pulse dominated the sum, and its
 noise alone could pass for a second peak: with ten times the power in 1 of 40 ms
 the noise reached z ≥ 9 in 67 % of simulated searches. Such pulses are real: in an
 L1 recording at the window of 21 December single milliseconds had up to eight
-times the usual power. With equal power no second peak reached z = 8 there
+times the usual power. With the scaling no second peak reached z = 8 there
 (60 checks of 40 ms), and the real attack below is still reported at 15 s
 (PRN 22, 5 dB weaker). The two unexplained alarms of the live run of
 17 December (PRN 2 and PRN 26, weak satellites) fit this cause, but there is no

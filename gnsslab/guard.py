@@ -1119,12 +1119,7 @@ def peak_job(iq: np.ndarray, start: int, fs: float, channels: Sequence[tuple],
     dop = [d for _, d, _ in channels]
     dopplers = np.arange(min(dop) - margin_hz, max(dop) + margin_hz + 1, step_hz)
     prns = [p for p, _, _ in channels]
-    # every millisecond with the same power: a single one with a strong pulse
-    # would otherwise dominate the sum, and its noise alone passes for a peak
-    x = iq[: ms * n].reshape(ms, n)
-    power = np.mean(np.abs(x) ** 2, axis=1, keepdims=True)
-    x = x * np.sqrt(np.median(power) / np.maximum(power, 1e-20))
-    raw = correlate(x.reshape(-1), fs, ms, dopplers, prns, surface_prns=prns)
+    raw = correlate(iq[: ms * n], fs, ms, dopplers, prns, surface_prns=prns)
     chips_per_sample = F_CHIP / fs
     excl = int(math.ceil(1.5 / chips_per_sample))
     out = []

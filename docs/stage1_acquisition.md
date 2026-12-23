@@ -37,6 +37,25 @@ criterion, however long the integration. Via the significance they are still
 found reliably with long integration (`--refine 400`). Pure noise reaches at
 most about 8 σ in the tests.
 
+### Interference pulses
+
+The search sums the powers of many short blocks. One millisecond with a strong
+interference pulse would dominate this sum, and its noise alone could pass for
+a satellite. Milliseconds with more than the usual power are therefore scaled
+down to the median (`limit_pulses`), for all systems and bands. In an L1
+recording at the window with pulses of up to nine times the usual power (HackRF,
+21 December 2026; 60 searches over 20 ms for GPS, 16 over 40 ms for Galileo):
+
+| | without | with |
+|---|---|---|
+| False detections (GPS + Galileo) | 8 + 8 | 2 + 0 |
+| Correct detections, GPS | 114 | 125 |
+| Correct detections, Galileo | 48 | 48 |
+
+Correct means: found several times in the recording with a matching Doppler.
+With long searches (200 ms) and in recordings with weaker pulses the figures
+hardly change.
+
 ### Crystal offset and plausibility
 
 All satellites appear shifted by the same amount (oscillator error
