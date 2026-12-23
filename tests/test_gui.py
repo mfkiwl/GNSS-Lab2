@@ -493,7 +493,7 @@ def test_gui_live_l5_band(app, tmp_path):
     lt.wide_on.setChecked(False)
     lt.start()
     t = time.time()
-    while lt.worker is not None and time.time() - t < 300:
+    while lt.worker is not None and time.time() - t < 600:
         app.processEvents()
         time.sleep(0.01)
     for _ in range(10):

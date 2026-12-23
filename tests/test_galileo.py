@@ -99,6 +99,26 @@ def test_offset_start_value_checked(mixed):
     assert r["prior_rejected"] and not r["offset_given"]
 
 
+def test_search_near_the_expected_doppler(mixed):
+    """With Dopplers from the orbits only ±500 Hz are searched: the same satellites as
+    the full search; one 3 kHz beside its expected Doppler is not found, one without
+    an expected Doppler is still searched everywhere."""
+    from gnsslab.live import search_job
+    sz, iq = mixed
+    args = (iq, 0, sz.fs, [5, 11, 24], (40,), 4, "galileo", sz.offset_hz(), "orbits", False, None)
+    wide = {f["prn"]: f for f in search_job(*args)["found"]}
+    assert sorted(wide) == [11, 24]
+    near = {p: f["doppler"] + 200.0 for p, f in wide.items()}
+    res = search_job(*args, {**near, 5: 0.0}, True)
+    assert sorted(f["prn"] for f in res["found"]) == [11, 24]
+    assert [k["prn"] for k in res["channels"]] == [5, 11, 24]
+    for f in res["found"]:
+        assert f["doppler"] == pytest.approx(wide[f["prn"]]["doppler"], abs=40)
+        assert f["code_start"] == pytest.approx(wide[f["prn"]]["code_start"], abs=0.5)
+    beside = search_job(*args, {11: near[11] + 3000.0}, True)
+    assert [f["prn"] for f in beside["found"]] == [24]
+
+
 def test_live_search_takes_over_gps_offset(mixed):
     """Live mode: the GPS search remembers its reliable offset, the next Galileo
     search uses it (search_job in its own process gets it as an argument)."""
@@ -115,7 +135,7 @@ def test_live_search_takes_over_gps_offset(mixed):
     rx = LiveReceiver.__new__(LiveReceiver)        # only the state _adopt touches
     rx.gps_offset_hz, rx.channels, rx.messages, rx.solutions = None, {}, [], []
     rx.ring, rx.fs = SimpleNamespace(begin=0, end=0), sz.fs
-    rx.par = SimpleNamespace(max_channels=12, offset_prior=None)
+    rx.par = SimpleNamespace(max_channels=12, offset_prior=None, predict=False)
     rx.report = rx.messages.append
     rx._adopt({"found": [], "compute_time": 0.1, "system": "gps",
                "offset_hz": 850.0, "offset_reliable": False, "offset_given": False})

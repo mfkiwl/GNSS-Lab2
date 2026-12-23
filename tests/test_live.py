@@ -636,7 +636,7 @@ def test_fast_band_searches_short_first_and_on_fast_cores():
             pass
 
         def submit(self, fn, iq, start, fs, free, stages, n, system, *a):
-            sent.append((system, tuple(stages), a[-1]))
+            sent.append((system, tuple(stages), a[3]))      # a[3]: background
             return SimpleNamespace(done=lambda: True, result=lambda: {
                 "system": system, "compute_time": 1.0, "found": []})
 

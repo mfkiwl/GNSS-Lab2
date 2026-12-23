@@ -126,6 +126,24 @@ BeiDou gains least: almanacs for only 17 of the 40 PRNs had been received,
 and a PRN without an almanac is still searched. The satellites found were
 the same with and without prediction.
 
+**Where to look in frequency** (since 23 December 2026). The orbits also give the
+Doppler of each satellite; only the receiver's own offset is missing. It comes from
+the clock drift of the position, or from the tracked satellites: measured minus
+expected Doppler, as soon as at least two (and more than half) agree within 150 Hz.
+That works right after the first detections and for a second HackRF, which has no
+position of its own. The search then covers ±500 Hz around the expected value instead
+of ±10 kHz; satellites without an orbit are searched ±6 kHz around the offset. Every
+fourth search (L5 band: every twelfth) looks at the whole range of all PRNs again.
+GLONASS keeps the wide search, because two satellites share a channel.
+
+Checked with the L1 recording of 21 December 2026 (HackRF, 10 minutes): in eight
+places the narrow 200-ms search found the same Galileo and GPS satellites as the wide
+one, in a third of the time or less (Galileo 13–15 s → 4–5 s, GPS 2.3 s → 0.7 s). The
+measured Doppler lay within 90 Hz of the expected one. Replayed in real time, the first
+Galileo search took 1.1 s and had two satellites after 4.8 s; in the live run that
+recorded it, the wide one took 67 s (live, a search runs slower than in a replay, so the
+two times are not a direct comparison). Not yet checked live.
+
 ## Results
 
 **Real recording `gps_l1_60s.bin` replayed in real time** (4 MS/s, 6 channels):

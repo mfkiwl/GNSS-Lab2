@@ -40,8 +40,8 @@ from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures import wait as futures_wait
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -985,10 +985,42 @@ class EphemerisCache:
 # ---------------------------------------------------------------------------
 # Satellite search in the background
 # ---------------------------------------------------------------------------
+#: half width of the search around a Doppler known from orbit and receiver offset [Hz]:
+#: almanac and place are good to some 10 Hz, 200 Hz are left for an antenna moving at 40 m/s
+EXPECTED_SPAN = 500.0
+
+
+def _search_around(iq: np.ndarray, par, start: int, offset_hz: Optional[float],
+                   offset_source: str, offset_prior: bool, expected: Dict[int, float],
+                   measured: bool):
+    """acquire() over the full Doppler range for the PRNs without an expected Doppler,
+    a narrow one for each of the others; one result for all."""
+    from .acquisition import acquire, check_plausibility
+    kw = dict(start_sample=start, offset_hz=offset_hz, offset_source=offset_source,
+              offset_prior=offset_prior)
+    if measured and offset_hz is not None:
+        par = replace(par, doppler_center=offset_hz,
+                      doppler_max=min(par.doppler_max, par.max_sat_doppler))
+    near = [p for p in par.prns if p in expected]
+    wide = [p for p in par.prns if p not in expected]
+    if not near:
+        return acquire(iq, par, **kw)
+    parts = [acquire(iq, replace(par, prns=wide), **kw)] if wide else []
+    parts += [acquire(iq, replace(par, prns=[p], doppler_center=expected[p],
+                                  doppler_max=EXPECTED_SPAN), **kw) for p in near]
+    res = parts[0]
+    res.params = par
+    by_prn = {k.prn: k for part in parts for k in part.channels}
+    res.channels = [by_prn[p] for p in par.prns]
+    check_plausibility(res, offset_hz, offset_source, offset_prior)
+    return res
+
+
 def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
                stages: Sequence[int], min_sats: int, system: str = "gps",
                offset_hz: Optional[float] = None, offset_source: str = "",
-               offset_prior: bool = False, background: Optional[bool] = None) -> dict:
+               offset_prior: bool = False, background: Optional[bool] = None,
+               expected: Optional[Dict[int, float]] = None, measured: bool = False) -> dict:
     """Searches in iq (runs in its own process). Stages: integration times [ms].
 
     The next stage only runs if fewer than min_sats were found. Galileo uses
@@ -998,6 +1030,10 @@ def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
     the plausibility check. offset_prior: offset_hz is only a stored start
     value, checked against the detections (see check_plausibility). background:
     run this search on the efficiency cores or not (macOS; None: as it is).
+    expected: Doppler of a satellite [Hz, with the receiver offset] from its
+    orbit; only ±EXPECTED_SPAN Hz around it are searched. measured: offset_hz
+    is known to some 10 Hz, so the others are searched only as far around it as
+    satellites can be (max_sat_doppler, more would be implausible anyway).
     """
     if background is not None:
         _background(background)
@@ -1033,8 +1069,8 @@ def search_job(iq: np.ndarray, start: int, fs: float, prns: Sequence[int],
                 fs, ms=ms, prns=list(prns))
         else:
             par = AcqParams(fs=fs, ms=ms, prns=list(prns))
-        res = acquire(iq, par, start_sample=start, offset_hz=offset_hz,
-                      offset_source=offset_source, offset_prior=offset_prior)
+        res = _search_around(iq, par, start, offset_hz, offset_source, offset_prior,
+                             expected or {}, measured)
         taken = offset_hz is not None and res.offset_hz == offset_hz
         found = [{"prn": k.prn, "system": system, "doppler": float(k.doppler),
                   "code_start": float(start + k.code_phase_samples),
@@ -1704,10 +1740,11 @@ class LiveReceiver:
         self._full_noted = False
         count = self._searches_of.get(system, 0)
         self._searches_of[system] = count + 1
-        skipped, why = [], ""
+        skipped, why, full = [], "", True
         every = max(1, self.par.full_search_every_l5 if system in OWN_BANDS
                     else self.par.full_search_every)
         if self.par.predict and count % every != every - 1:
+            full = False
             free, skipped, why = self._predict(system, free)
             livedetail.remember_skipped(self, system, skipped)
         stages = tuple(self.par.first_search_ms) if first else (self.par.research_ms,)
@@ -1737,15 +1774,22 @@ class LiveReceiver:
             # it follows in the later searches
             min_sats = min(min_sats, 2)
         offset, source, prior = self._search_offset(system)
+        # with a measured receiver offset the orbits tell where to look; every
+        # full search looks everywhere again
+        measured = offset is not None and not prior and source != "the GPS search"
+        expected = {} if full or not measured else \
+            {p: d + offset for p, d in self._orbit_dopplers(system, free).items()}
         self._search = self._executor().submit(search_job, iq, start, self.fs, free, stages,
                                                min_sats, system, offset, source, prior,
-                                               self._search_background(system))
+                                               self._search_background(system), expected,
+                                               measured)
         self._search_info = {"t": t, "system": system, "skipped": skipped}
         self.searches += 1
         self._next_system += 1
         label = f"{SYSTEM_INFO[system][3]} " if len(systems) > 1 else ""
         self.report(f"satellite search {label}({'/'.join(map(str, stages))} ms, "
                     f"{len(free)} PRNs"
+                    + (f", {len(expected)} near the expected Doppler" if expected else "")
                     + (f", {len(skipped)} below the horizon skipped ({why})" if skipped else "")
                     + ") running …")
         gap = self.par.research_every_s if len(self.channels) >= self.par.min_sats else 5.0
@@ -1826,6 +1870,59 @@ class LiveReceiver:
             return free, [], ""
         keep = [p for p in free if p not in below]
         return keep, below, f"almanac, {where}"
+
+    def _orbit_dopplers(self, system: str, prns: Iterable[int]) -> Dict[int, float]:
+        """Doppler of the satellites from their orbits [Hz], without the receiver's
+        offset; only where an almanac (14 days) or a cached ephemeris (1 day) and
+        place and time are known. GLONASS is left out (channels shared by two)."""
+        obs = self._observer()
+        if obs is None or system == "glonass":
+            return {}
+        t, ecef, _ = obs
+        ecef = np.asarray(ecef, float)
+        orbit = ORBIT_SYSTEM.get(system, system)
+
+        def position(p: int, at: float) -> Optional[np.ndarray]:
+            alm = self.almanac.items.get(po.sat_id(orbit, p))
+            if alm is not None and abs(at - alm_mod.t_ref(alm)) <= 14 * 86400.0:
+                return alm_mod.position(alm, at)
+            for sid in (po.sat_id(system, p), po.sat_id(orbit, p)):
+                e = self.cache.ephemerides.get(sid)
+                if e is not None and e.get("week") is not None and \
+                        abs(e["week"] * nv.WEEK_S + e["toe"] - at) <= 86400.0:
+                    return po.satellite_position(e, at % nv.WEEK_S)
+            return None
+
+        out = {}
+        for p in prns:
+            a, b = position(p, t - 0.5), position(p, t + 0.5)
+            if a is not None and b is not None:
+                rate = float(np.linalg.norm(b - ecef) - np.linalg.norm(a - ecef))    # m/s
+                out[p] = -rate / C * CARRIER.get(system, F_L1)
+        return out
+
+    def _tracked_offset(self) -> Optional[float]:
+        """Receiver offset on L1 [Hz] from the tracked satellites: measured minus
+        expected Doppler. At least two, and more than half, must agree within 150 Hz –
+        for a receiver without a position of its own (second HackRF) or before the
+        first one, right after the first satellites are found."""
+        by_system: Dict[str, List[LiveChannel]] = {}
+        for lc in self.channels.values():
+            if lc.tracker.k > lc.tracker.k0:
+                by_system.setdefault(lc.system, []).append(lc)
+        diff = []
+        for system, lcs in by_system.items():
+            expected = self._orbit_dopplers(system, [lc.tracker.prn for lc in lcs])
+            for lc in lcs:
+                if lc.tracker.prn in expected:
+                    tr = lc.tracker
+                    f = float(tr.data["f_carrier"][tr.k - tr.k0 - 1])
+                    diff.append((f - expected[lc.tracker.prn]) * F_L1 / CARRIER.get(system, F_L1))
+        if len(diff) < 2:
+            return None
+        middle = float(np.median(diff))
+        near = [d for d in diff if abs(d - middle) <= 150.0]
+        return float(np.median(near)) if len(near) >= 2 and 2 * len(near) > len(diff) else None
 
     def _check_sbas_search(self) -> None:
         """SBAS satellites are geostationary: their Doppler is essentially the
@@ -1930,6 +2027,9 @@ class LiveReceiver:
                 and self.ring.end - last.sample <= 10.0 * self.fs:
             return -last.drift_mps / C * F_L1 * scale, "the clock drift of the position fix", \
                 False
+        tracked = self._tracked_offset() if self.par.predict else None
+        if tracked is not None:
+            return tracked * scale, "the tracked satellites and their orbits", False
         if system in ("galileo", "beidou", "b1i", "e5a", "b2a") \
                 and self.gps_offset_hz is not None:
             return self.gps_offset_hz * scale, "the GPS search", False

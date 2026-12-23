@@ -489,6 +489,28 @@ def test_search_prediction_skips_satellites_below_the_horizon():
     assert rx._predict("l5", list(range(1, 33))) == (keep, below, why)
     assert rx._predict("b2a", [19, 20]) == ([19, 20], [], "")
 
+    # Doppler from the orbits against the exact range rate of the same orbits
+    dop = rx._orbit_dopplers("gps", keep)
+    assert sorted(dop) == sorted(keep) and rx._orbit_dopplers("beidou", [19]) == {}
+    for sv in keep:
+        e = nav.example_ephemeris(sv, 345600.0, 2448)
+        r = [np.linalg.norm(po.satellite_position(e, 345600.0 + d) - obs) for d in (-0.5, 0.5)]
+        assert dop[sv] == pytest.approx(-(r[1] - r[0]) / 299792458.0 * 1575.42e6, abs=60.0)
+    assert rx._orbit_dopplers("l5", keep[:1])[keep[0]] == pytest.approx(
+        dop[keep[0]] * 1176.45 / 1575.42)
+
+    # receiver offset from the tracked satellites: two must agree, one outlier is ignored
+    def track(offsets):
+        rx.channels = {p: SimpleNamespace(system="gps", week=2448, eph=None, tracker=SimpleNamespace(
+            prn=p, k=10, k0=0, data={"f_carrier": np.full(10, dop[p] + o)}))
+            for p, o in zip(keep, offsets)}
+        return rx._tracked_offset()
+    assert track([-540.0]) is None
+    assert track([-540.0, 900.0]) is None
+    assert track([-540.0, -538.0, 900.0]) == pytest.approx(-539.0)
+    assert rx._search_offset("galileo") == (pytest.approx(-539.0),
+                                            "the tracked satellites and their orbits", False)
+
 
 # --------------------------------------------------------------------------- B1I (stage 7 step 7)
 
