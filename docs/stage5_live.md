@@ -55,7 +55,9 @@ computing for 25 s, half of them or more with the priority of a window:
 | 16 | time constraint, helpers too (as built) | 2.4 / 2.3 s |
 
 Under the heavier load some signal is also lost before the receiver: `hackrf_transfer` is
-a program of its own and keeps the normal priority. Not yet tried at 20 MS/s; on Linux and
+a program of its own and keeps the normal priority. Live with two HackRFs and ten
+threads: nothing dropped, 33 ms lost before the receiver
+([stage 16](stage16_two_hackrfs.md)). Not yet tried at 20 MS/s; on Linux and
 Windows nothing changes.
 
 **Ring buffer.** It holds the last 3 s as complex samples with absolute

@@ -628,7 +628,27 @@ December at 23:50, five minutes, ten computing threads for 30 s from 178 s on, t
 virtual machine and emulators. After the ten threads several seconds of signal of the
 first HackRF were missing; with the other programs both lost more than half of the
 signal from 240 s until the end. Before that the horizontal error was 6.2 m (median), 95 % below
-11.9 m, height 3.1 m too low. The version with the time-constraint class is not yet live.
+11.9 m, height 3.1 m too low. The version with the time-constraint class followed on 24 December at 0:48.
+
+## Live run with the time-constraint class (24 December 2026, 0:48)
+
+Five minutes in the window, ten computing threads of other programs from 178 to 208 s, the
+same test as an hour before:
+
+| | 23:50, class “user interactive” | 0:48, time constraint |
+|---|---|---|
+| Dropped by the receiver | several seconds of the first HackRF after the load, much more with the other programs later | 0 s in the whole run |
+| Lost before the receiver | several pieces | one piece of 33 ms at the start of the load |
+| Longest time without a position | no position any more after the load | 1.9 s |
+
+* At the lost piece all twelve satellites were back within 0.5 s; the length of the gap was
+  taken from the pilot codes. The tie moved by 1.27 ms, because the two HackRFs lost pieces
+  of different length, and was found afresh 2 s later.
+* First position after 69.8 s. Horizontal error 7.7 m (median), 95 % below 21 m, height
+  11.4 m too low (median): higher than in the evening runs. The satellites were others, and the
+  cause was not examined.
+* The virtual machine that had taken most of the time in the runs before did not run
+  during this one.
 
 ## Does the ionosphere explain the position error?
 
