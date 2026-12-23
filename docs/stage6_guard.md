@@ -83,6 +83,17 @@ masked out. If the receiver follows the weaker of the two peaks, the finding
 says so. Without a spoofer the second peak reaches at most z ≈ 5.5 in the
 noise; the alarm starts at 9.
 
+Every millisecond enters with the same power (since 23 December 2026). Before,
+one millisecond with a strong interference pulse dominated the sum, and its
+noise alone could pass for a second peak: with ten times the power in 1 of 40 ms
+the noise reached z ≥ 9 in 67 % of simulated searches. Such pulses are real: in an
+L1 recording at the window of 21 December single milliseconds had up to eight
+times the usual power. With equal power no second peak reached z = 8 there
+(60 checks of 40 ms), and the real attack below is still reported at 15 s
+(PRN 22, 5 dB weaker). The two unexplained alarms of the live run of
+17 December (PRN 2 and PRN 26, weak satellites) fit this cause, but there is no
+recording of that run to prove it.
+
 **C/N0 pattern:** real satellites arrive with different strengths depending on
 elevation, most recently 29–36 dB-Hz here. A spoofer transmits all PRNs from
 one antenna, so they are usually equally strong and often stronger than real
@@ -280,6 +291,25 @@ point or GNSS-Lab has a common error is open. In the 389 s run the L1
 position before the attack is 6 m west of the 120 s run of the same seconds,
 with the four rejected GPS satellites; probably the spoofer signals already
 present pull these channels.
+
+## Fixed lines in the spectrum: where they come from
+
+Checked on 23 December 2026 in ten recordings on L1, L2 and L5. A signal from
+outside shows the crystal error of the HackRF: with +0.345 ppm it appears
+about 540 Hz too low on L1. A line made from the HackRF's own clock has no such
+offset.
+
+| Line | Offset from the round frequency | Expected from outside | Origin |
+|---|---|---|---|
+| 1574.375 MHz (−1045 kHz on L1, 30 dB, 11 December) | −10 Hz, constant over 4 min | −543 Hz | the HackRF's own clock |
+| 1180.000 and 1178.125 MHz (L5) | −5 Hz | −407 Hz | the HackRF's own clock |
+| 1228.000 MHz (L2) | +7 Hz | −424 Hz | the HackRF's own clock |
+| 1228.800 MHz (L2, 20 dB) | −390 … −430 Hz | −424 Hz | another device with an accurate clock |
+| L1, a comb every 99.57 kHz (7–9 dB) | wanders by 280 Hz in 4 min | – | free-running source, e.g. a switching power supply |
+
+None of them is a jammer. The short-lived lines that the guard reported in live
+runs (L1 −800 … −845 and −1333 kHz, L5 −2380 and +4131 kHz, 10–13 dB) are in none
+of the recordings; their source stays open.
 
 ## Limits
 

@@ -330,6 +330,25 @@ def test_peak_job():
             assert 2.0 < e["separation_db"] < 6.0
 
 
+def test_peak_job_with_pulses():
+    """One millisecond with ten times the power is no second peak; a real one stays."""
+    fs = 2e6
+    n1 = int(fs / 1000)
+    real = SatSignal(prn=12, doppler=1500.0, code_phase=200.0, cn0=42.0)
+    fake = SatSignal(prn=12, doppler=1500.0, code_phase=650.0, cn0=46.0)
+    chans = [(12, 1500.0, 200.0 * fs / 1.023e6)]
+    rng = np.random.default_rng(5)
+    for sats, expected in (([real], False), ([real, fake], True)):
+        clean = generate(Scenario(fs=fs, seed=3, sats=sats), int(0.05 * fs))
+        rms = np.sqrt(np.mean(np.abs(clean) ** 2))
+        for k in (4, 17, 30):
+            iq = clean.copy()
+            iq[k * n1:(k + 1) * n1] += 3.0 * rms / np.sqrt(2) * (
+                rng.standard_normal(n1) + 1j * rng.standard_normal(n1))
+            e = gd.peak_job(iq, 0, fs, chans, 40)["results"][0]
+            assert (e["z2"] > 9.0) == expected, (k, expected, e["z2"])
+
+
 def test_time_from_filename():
     import time
     t = gd.time_from_filename("/x/gps_live_20261209_182533.bin")
