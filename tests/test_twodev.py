@@ -299,9 +299,10 @@ def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
             self.par = live.LiveParams(fs=fs)
             self.source = SimpleNamespace(time_reliable=False)
             self.tie = SimpleNamespace(tie=tie, ready=True, usable=True, points=[1],
-                                       expected=tie.delta, update=lambda *a: None)
+                                       expected=tie.delta, update=lambda *a, **k: None)
+            self.channels = {}
             self.partner = SimpleNamespace(
-                ring=SimpleNamespace(end=0), fs=fs, source=self.source,
+                ring=SimpleNamespace(end=0), fs=fs, channels={}, source=self.source,
                 _collect_channels=lambda: ([chan(2, self.partner.ring.end)], []))
 
         def _share_time(self):
@@ -382,6 +383,48 @@ def test_live_tie_back_soon_after_a_jump(monkeypatch, jump, before):
     assert used.index(True) == 4 and all(used[4:]) and tie.restarts == 1
     t = before + 19
     assert abs(tie.tie.delta(t) - (1e-5 + rate * t + jump)) * C < 15.0
+
+
+def test_live_tie_keeps_the_slope_over_a_gap(monkeypatch):
+    """After a gap the slope of a few noisy values would run away within seconds
+    (replay 23 Dec 2026: tied afresh again 9 s later); the old one is kept."""
+    rate, rng = -0.235e-6, np.random.default_rng(4)
+    noise = rng.normal(0, 6.0 / C, 200)
+    tie, epoch = _live_tie(monkeypatch, lambda t: 1e-5 + rate * t + noise[int(t)]
+                           + (300.0 / C if t >= 90 else 0.0))
+    for t in range(40):
+        epoch(t)
+    tie.suspend()
+    for t in range(90, 100):
+        epoch(t)
+        if tie.usable:
+            ahead = tie.tie.delta(t + 10) - (1e-5 + rate * (t + 10) + 300.0 / C)
+            assert abs(ahead) * C < 15.0, (t, ahead * C)
+    assert tie.usable and tie.restarts == 1
+
+
+def test_crystal_difference_from_common_satellites():
+    """The Dopplers of a satellite on L2C (A) and L1 (B) differ by the crystals only;
+    satellites of one device and channels still pulling in do not count."""
+    from types import SimpleNamespace
+    from gnsslab import live
+    from gnsslab.constants import F_L1
+
+    def channel(system, prn, f, n=5000):
+        return SimpleNamespace(system=system, periods_per_s=1000, tracker=SimpleNamespace(
+            prn=prn, k=n, k0=0, data={"f_carrier": np.full(n, f)}))
+    f2 = live.CARRIER["l2c"]
+    dop = {5: 2.1e-6, 7: -1.3e-6}
+    rx = live.LiveReceiver.__new__(live.LiveReceiver)
+    rx.channels = {k: channel("l2c", p, (d - 0.336e-6) * f2) for k, (p, d) in enumerate(dop.items())}
+    rx.channels[9] = channel("l2c", 9, 500.0)
+    rx.partner = SimpleNamespace(channels={k: channel("gps", p, (d - 0.100e-6) * F_L1)
+                                           for k, (p, d) in enumerate(dop.items())})
+    rx.partner.channels[8] = channel("galileo", 9, -900.0)
+    assert rx._crystal_difference() == pytest.approx(-0.236e-6, abs=1e-12)
+    for c in rx.partner.channels.values():
+        c.tracker.k = 2000
+    assert rx._crystal_difference() is None
 
 
 def test_live_tie_single_values_off_and_a_gap_without_a_jump(monkeypatch):

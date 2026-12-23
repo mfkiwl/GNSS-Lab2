@@ -965,3 +965,42 @@ def test_wall_clock_comparison_ignores_start_and_delays(monkeypatch):
     assert not run(lambda t: 0.5 if 12.0 < t < 14.0 else 0.0)       # a delay, caught up
     lost = run(lambda t: 0.5 if t > 15.0 else 0.0)
     assert len(lost) == 1 and "0.50 s shorter" in lost[0]
+
+
+def test_quick_searches_after_the_loss_of_all_satellites():
+    """All satellites lost, crystal offset known: GPS first, only satellites whose
+    Doppler is known, every 2 s; after two minutes the normal searches again."""
+    from types import SimpleNamespace
+    from gnsslab import live
+    sent = []
+
+    class Pool:
+        def submit(self, fn, iq, start, fs, free, stages, n, system, *a):
+            sent.append((system, list(free), sorted(a[4]), a[0]))
+            return SimpleNamespace(done=lambda: True, result=lambda: {
+                "system": system, "compute_time": 1.0, "found": []})
+
+    rx = _l5_receiver()
+    rx.par.systems = ("gps", "galileo")
+    rx._search, rx._peaks, rx.searches, rx.next_search = None, None, 5, 0
+    rx._next_system, rx._full_noted, rx._searches_of = 1, False, {"gps": 3, "galileo": 3}
+    rx._ring = lambda system: SimpleNamespace(latest=lambda n: (None, 0))
+    rx._executor = lambda: Pool()
+    rx._adopt = lambda res: None
+    rx._predict = lambda system, free: (free, [], "")
+    rx._orbit_dopplers = lambda system, prns: {p: 100.0 * p for p in prns if p <= 6}
+    rx.gps_offset_hz = None
+    rx._kept_offset = (-150.0, rx.ring.end)
+    t0 = rx.ring.end / rx.fs
+    while rx.ring.end / rx.fs < t0 + 200:
+        k = len(sent)
+        rx._check_search()
+        if len(sent) > k:
+            sent[-1] += (rx.ring.end / rx.fs - t0,)
+        rx.ring.end += int(0.5 * rx.fs)
+    quick = [x for x in sent if x[4] < 120]
+    assert [x[0] for x in quick[:4]] == ["gps", "galileo", "gps", "galileo"]
+    assert all(x[1] == x[2] == [1, 2, 3, 4, 5, 6] and x[3] == -150.0 for x in quick)
+    assert np.diff([x[4] for x in quick]).max() <= 2.5
+    later = [x for x in sent if x[4] >= 121]
+    assert later and all(len(x[1]) > 6 for x in later)

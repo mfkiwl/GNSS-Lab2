@@ -586,8 +586,19 @@ Ten minutes, the same setup, with the search near the expected Doppler
 * The second HackRF lost all satellites. Its wide Galileo search took 57 s and held up the
   GPS search, so its satellites came back only at 280 to 284 s; the new tie stood at 297 s,
   2 µs beside the old one, and the position was normal again (nine satellites at 338 s).
-  The measured offset of the crystal is forgotten when all satellites are lost; keeping it
-  would allow the narrow search here as well.
+  The measured offset of the crystal was forgotten when all satellites were lost. It is
+  kept now, and the search after such a loss is quick
+  ([stage 5](stage5_live.md#search-prediction)).
+
+**Slope of the tie.** The crystal difference followed from the first five epoch values
+only roughly: an error of 0.018 ppm, seen in a replay, is 5 m/s, and the tie left its own
+limit of 30 m after some seconds. Until the values span 20 s the slope is now taken
+from the Dopplers of the satellites that both HackRFs receive (L2C on one, L1 on the
+other): the satellite's motion cancels, the crystals remain. In a replay it gave
+−0.236 ppm against −0.233 ppm from the long line. Without a common satellite the slope of
+a longer stretch before the gap is used, otherwise the fit as before. Right after a
+return the epoch values themselves can still move by more than 30 m (few satellites, code
+not yet smoothed); the tie then starts afresh once more, as in the replay after 10 s.
 
 ## Does the ionosphere explain the position error?
 

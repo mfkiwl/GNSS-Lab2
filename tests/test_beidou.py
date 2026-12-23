@@ -510,6 +510,13 @@ def test_search_prediction_skips_satellites_below_the_horizon():
     assert track([-540.0, -538.0, 900.0]) == pytest.approx(-539.0)
     assert rx._search_offset("galileo") == (pytest.approx(-539.0),
                                             "the tracked satellites and their orbits", False)
+    # all satellites lost: the crystal is still the same for some minutes
+    rx.channels = {}
+    rx.ring.end = int(60 * rx.fs)
+    assert rx._search_offset("gps") == (pytest.approx(-539.0), "the last measurement", False)
+    rx.ring.end = int(700 * rx.fs)
+    rx.gps_offset_hz = None
+    assert rx._search_offset("gps") == (None, "", False)
 
 
 # --------------------------------------------------------------------------- B1I (stage 7 step 7)

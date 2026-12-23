@@ -150,19 +150,25 @@ def tie_epoch(chans_a: Sequence[po.Channel], chans_b: Sequence[po.Channel],
 
 
 def fit(points: Sequence[Tuple[float, float]], sync: bool = False,
-        max_dev_m: float = 30.0) -> Optional[Tie]:
+        max_dev_m: float = 30.0, rate: Optional[float] = None) -> Optional[Tie]:
     """Straight line (sync: constant) through (t_A, Δ) values, robust against
-    single bad epochs: points further than max_dev_m from a first fit are dropped."""
+    single bad epochs: points further than max_dev_m from a first fit are dropped.
+    rate: slope already known (few points say little about it)."""
+    def line(t: np.ndarray, d: np.ndarray) -> Tuple[float, float]:
+        if rate is not None and not sync:
+            return rate, float(np.median(d - rate * t))
+        if sync or len(t) < 3 or np.ptp(t) < 2.0:
+            return 0.0, float(np.median(d))
+        a, d0 = np.polyfit(t, d, 1)
+        return float(a), float(d0)
+
     if not points:
         return None
     p = np.array(points, float)
     keep = np.ones(len(p), bool)
     for _ in range(3):
         t, d = p[keep, 0], p[keep, 1]
-        if sync or len(t) < 3 or np.ptp(t) < 2.0:
-            a, d0 = 0.0, float(np.median(d))
-        else:
-            a, d0 = np.polyfit(t, d, 1)
+        a, d0 = line(t, d)
         dev = np.abs(p[:, 1] - (d0 + a * p[:, 0])) * C
         new = dev <= max(max_dev_m, 3.0 * float(np.median(dev[keep])))
         if new.sum() < 2 or (new == keep).all():
@@ -170,10 +176,7 @@ def fit(points: Sequence[Tuple[float, float]], sync: bool = False,
             break
         keep = new
     t, d = p[keep, 0], p[keep, 1]
-    if sync or len(t) < 3 or np.ptp(t) < 2.0:
-        a, d0 = 0.0, float(np.median(d))
-    else:
-        a, d0 = np.polyfit(t, d, 1)
+    a, d0 = line(t, d)
     spread = float(np.std((d - (d0 + a * t)) * C)) if len(t) > 1 else None
     return Tie(float(d0), float(a), sync, int(keep.sum()), spread,
                [tuple(x) for x in p[keep]])
@@ -280,8 +283,15 @@ class LiveTie:
     22 Dec 2026: not tied again for up to 60 s). When `jump_points` of them in a row
     agree with each other, the tie starts afresh from them (and reports it).
 
+    The slope (crystal difference) follows from a few noisy values only badly and
+    then runs away within seconds. Until the values span RATE_SPAN_S it is taken
+    from the Dopplers of satellites that both receive (rate given to update()), or
+    from a stretch at least that long before a gap.
+
     suspend(): a receiver noticed samples missing. The tie is not used until an
     epoch confirms it or it has started afresh."""
+
+    RATE_SPAN_S = 20.0
 
     def __init__(self, sync: bool = False, guess_s: float = 0.0, window_s: float = WINDOW_S,
                  min_points: int = 5, jump_points: int = 3):
@@ -292,6 +302,7 @@ class LiveTie:
         self.suspended = False
         self.tie: Optional[Tie] = None
         self.restarts = 0
+        self._rate: Optional[float] = None                   # slope of a long stretch
         self.last_note: Optional[str] = None
 
     @property
@@ -317,8 +328,9 @@ class LiveTie:
         return self.points[-1][1] if self.points else self.guess
 
     def update(self, chans_a, chans_b, s_a: float, fs_a: float, fs_b: float,
-               corr=None, mask_deg: float = 5.0) -> Optional[str]:
-        """One epoch; returns a message when the tie is found, jumps or is lost."""
+               corr=None, mask_deg: float = 5.0, rate: Optional[float] = None) -> Optional[str]:
+        """One epoch; returns a message when the tie is found, jumps or is lost.
+        rate: crystal difference from the Dopplers, if known."""
         t_a = s_a / fs_a
         z = tie_epoch(chans_a, chans_b, s_a, fs_a, fs_b, self.expected(t_a), corr, mask_deg)
         if z is None:
@@ -341,7 +353,12 @@ class LiveTie:
         self.suspects = []
         self.suspended = False
         self.points = [p for p in self.points if p[0] >= t_a - self.window_s]
-        self.tie = fit(self.points, self.sync)
+        span = self.points[-1][0] - self.points[0][0]
+        long = span >= self.RATE_SPAN_S
+        self.tie = fit(self.points, self.sync,
+                       rate=None if long else rate if rate is not None else self._rate)
+        if self.ready and long:
+            self._rate = self.tie.rate
         if note is None and self.ready and not was:
             note = self.tie.text()
         if note is None and was and not self.ready and self.tie is not None:

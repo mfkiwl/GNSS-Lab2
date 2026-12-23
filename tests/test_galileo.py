@@ -162,7 +162,10 @@ def test_live_search_takes_over_gps_offset(mixed):
         off, src, prior = rx._search_offset(system)
         assert not prior
         assert off == pytest.approx(-0.344e-6 * F_L1) and "clock drift" in src
-    rx.ring.end = int(40 * sz.fs)                  # solution too old: back to the GPS search
+    rx.ring.end = int(40 * sz.fs)                  # solution too old: the crystal is the same …
+    assert rx._search_offset("galileo") == (pytest.approx(-0.344e-6 * F_L1),
+                                            "the last measurement", False)
+    rx.ring.end = int(640 * sz.fs)                 # … for ten minutes, then the GPS search
     assert rx._search_offset("galileo") == (858.0, "the GPS search", False)
     # a GPS search with the drift offset does not overwrite the kept GPS offset
     rx._adopt({"found": [], "compute_time": 0.1, "system": "gps",

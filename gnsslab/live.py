@@ -1719,6 +1719,15 @@ class LiveReceiver:
             count = {s: sum(lc.system == s for lc in self.channels.values()) for s in systems}
             # (GPS L5 last: its satellites are flagged unhealthy and give no position yet)
             self._next_system = systems.index(min(systems, key=lambda s: (s == "l5", count[s])))
+        if self.channels:
+            self._quick_until = None
+        elif self._quick_until is None and self._kept_offset is not None:
+            self._quick_until = self.ring.end + int(self.QUICK_S * self.fs)
+            self._next_system = 0             # all satellites lost: the quickest system first
+        # … and at first only satellites whose Doppler is known: a wide search would hold
+        # up the others (live 23 Dec 2026: 57 s)
+        quick = not self.channels and self._quick_until is not None and self.par.predict \
+            and self.ring.end < self._quick_until
         system = systems[self._next_system % len(systems)]
         all_prns = SYSTEM_INFO[system][2]
         t = self.ring.end / self.fs
@@ -1743,7 +1752,7 @@ class LiveReceiver:
         skipped, why, full = [], "", True
         every = max(1, self.par.full_search_every_l5 if system in OWN_BANDS
                     else self.par.full_search_every)
-        if self.par.predict and count % every != every - 1:
+        if self.par.predict and (quick or count % every != every - 1):
             full = False
             free, skipped, why = self._predict(system, free)
             livedetail.remember_skipped(self, system, skipped)
@@ -1779,6 +1788,8 @@ class LiveReceiver:
         measured = offset is not None and not prior and source != "the GPS search"
         expected = {} if full or not measured else \
             {p: d + offset for p, d in self._orbit_dopplers(system, free).items()}
+        if quick:
+            free = [p for p in free if p in expected] or free
         self._search = self._executor().submit(search_job, iq, start, self.fs, free, stages,
                                                min_sats, system, offset, source, prior,
                                                self._search_background(system), expected,
@@ -1795,6 +1806,8 @@ class LiveReceiver:
         gap = self.par.research_every_s if len(self.channels) >= self.par.min_sats else 5.0
         if first and (len(systems) > 1 or system in OWN_BANDS):
             gap = 0.5                                 # search the other system right away
+        if quick:
+            gap = self.QUICK_PAUSE_S
         self.next_search = self.ring.end + int(gap * self.fs)
 
     def _search_background(self, system: str) -> Optional[bool]:
@@ -2010,6 +2023,32 @@ class LiveReceiver:
             return lc.time_mark[1] + self.TRAVEL_S + (sample - s_mark) / self.fs
         return None
 
+    #: receiver offset on L1 [Hz] measured last, and the sample: (offset, sample)
+    _kept_offset: Optional[tuple] = None
+    #: all satellites lost: quick searches until this sample (None: not lost)
+    _quick_until: Optional[int] = None
+    KEEP_OFFSET_S = 600.0               # a crystal moves by some 10 Hz in this time
+    QUICK_S, QUICK_PAUSE_S = 120.0, 2.0
+
+    def _crystal_difference(self) -> Optional[float]:
+        """Rate of the tie between the two HackRFs from the Dopplers (mean of 1 s) of the
+        satellites that both track, on any band: the satellite's own Doppler cancels,
+        the difference of the crystals stays (some 0.001 ppm). None without a common one."""
+        def relative(rx: "LiveReceiver") -> Dict[int, float]:
+            out = {}
+            for lc in rx.channels.values():
+                tr = lc.tracker
+                n = tr.k - tr.k0
+                if lc.system == "glonass" or n < 3 * lc.periods_per_s:
+                    continue                                          # still pulling in
+                f = float(np.mean(tr.data["f_carrier"][n - lc.periods_per_s:n]))
+                orbit = po.sat_id(ORBIT_SYSTEM.get(lc.system, lc.system), tr.prn)
+                out[orbit] = f / CARRIER.get(lc.system, F_L1)
+            return out
+        a, b = relative(self), relative(self.partner)
+        both = [a[k] - b[k] for k in a if k in b]
+        return float(np.median(both)) if both else None
+
     def _search_offset(self, system: str) -> tuple:
         """Known receiver frequency offset for the next search:
         (offset_hz, source, is only a start value).
@@ -2025,11 +2064,17 @@ class LiveReceiver:
         scale = CARRIER.get(system, F_L1) / F_L1
         if last is not None and last.drift_mps is not None \
                 and self.ring.end - last.sample <= 10.0 * self.fs:
+            self._kept_offset = (-last.drift_mps / C * F_L1, self.ring.end)
             return -last.drift_mps / C * F_L1 * scale, "the clock drift of the position fix", \
                 False
         tracked = self._tracked_offset() if self.par.predict else None
         if tracked is not None:
+            self._kept_offset = (tracked, self.ring.end)
             return tracked * scale, "the tracked satellites and their orbits", False
+        if self._kept_offset is not None and \
+                self.ring.end - self._kept_offset[1] <= self.KEEP_OFFSET_S * self.fs:
+            # all satellites lost (data gap, shadowing): the crystal is still the same
+            return self._kept_offset[0] * scale, "the last measurement", False
         if system in ("galileo", "beidou", "b1i", "e5a", "b2a") \
                 and self.gps_offset_hz is not None:
             return self.gps_offset_hz * scale, "the GPS search", False
@@ -3102,7 +3147,8 @@ class LiveReceiver:
                               isb=self.par.isb)
         was = self.tie.usable
         note = self.tie.update(chans, other, s, self.fs, self.partner.fs, corr,
-                               self.par.mask_deg)
+                               self.par.mask_deg,
+                               rate=self._crystal_difference())
         if note:
             self.report(note)
         if not (was and self.tie.usable):

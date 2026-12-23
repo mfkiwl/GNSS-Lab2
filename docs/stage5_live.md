@@ -150,6 +150,13 @@ of 56–59 s, the full ones 52–57 s instead of 98 s, GPS 1–3 s instead of 8�
 2–10 s instead of 7–27 s (once 16 s, while other programs loaded the computer; its one
 full search took 58 s).
 
+**After the loss of all satellites** (long data gap, covered antenna) the receiver keeps
+its measured offset for ten minutes. For two minutes it then looks every 2 s, GPS first,
+only for satellites whose Doppler is known; a wide search would hold up the others (live:
+57 s). Then the normal searches go on. Replay of the recording of 21 December with 25 s of
+noise in its place: the four GPS satellites were back 2 s after the noise ended, with
+time marks 4 s later. Not yet live.
+
 ## Results
 
 **Real recording `gps_l1_60s.bin` replayed in real time** (4 MS/s, 6 channels):
