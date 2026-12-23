@@ -547,6 +547,25 @@ window, as before.
   was again nearly constant, which the residuals cannot show
   ([stage 4](stage4_position.md#estimated-error-of-the-radar-view)).
 
+## Live run with the pulse limiting (23 December 2026, 14:27)
+
+The same setup for ten minutes, the first run in which the satellite search and the
+double-peak check scale down interference pulses
+([stage 1](stage1_acquisition.md#interference-pulses)).
+
+* Nothing dropped, no data gap, no guard warning; Stop after 0.5 s, second start and
+  closing while receiving as before.
+* No search reported a satellite that did not exist. E28, very weak (27 dB-Hz), was lost
+  after 3.2 s the first time; found again 84 s later, it delivered its time mark. The earlier
+  runs in the interface had no false detections either, so this run shows that nothing got
+  worse, not a gain. No raw data was recorded, so whether there were pulses is not known.
+* First position after 61.8 s, the second HackRF tied 4 s later; 545 positions, one every
+  second. Up to eleven satellites, PDOP 4.7 to 4.9.
+* Horizontal error 10.6 m (median), 95 % below 23.7 m; height 3.5 m too high (median, 90 %
+  between −12 and +15 m).
+* The estimated error of the radar view fitted this time: 82 % of the positions were nearer
+  than the value, all but 1 % within 1.5 times.
+
 ## Does the ionosphere explain the position error?
 
 No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and
