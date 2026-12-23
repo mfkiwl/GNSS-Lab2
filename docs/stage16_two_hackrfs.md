@@ -622,6 +622,9 @@ and several emulators, recorded this time) took the computing time, from 287 to 
 * The guard reported a common drop of C/N0 for 18 s during the disturbance. Whether that
   was only the missing signal is not known: an antenna was to be covered at that time.
 
+The receiving threads now have precedence over other programs
+([stage 5](stage5_live.md#structure)); not yet live.
+
 ## Does the ionosphere explain the position error?
 
 No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and

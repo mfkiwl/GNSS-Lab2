@@ -36,7 +36,8 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
                 max_wait: int) -> None:
     """Runs in its own process. sent: bytes up to the last block handed over;
     max_wait: blocks kept in memory while the receiver does not take any."""
-    from . import hackrf
+    from . import hackrf, priority
+    priority.prefer()
     try:
         signal.signal(signal.SIGINT, signal.SIG_IGN)      # Ctrl+C: the parent ends us
     except (ValueError, OSError):                         # pragma: no cover
@@ -62,6 +63,7 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
                     info.update(hackrf.parse_status_line(line))
 
         def read() -> None:
+            priority.prefer()
             start = 0
             while True:
                 raw = proc.stdout.read(n_bytes)

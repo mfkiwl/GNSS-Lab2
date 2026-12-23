@@ -56,6 +56,7 @@ from . import livedetail
 from . import navigation as nv
 from . import osnma
 from . import position as po
+from . import priority
 from . import sbas
 from .acquisition import AcqParams, samples_per_ms
 from .constants import F_L1, PRNS
@@ -285,6 +286,8 @@ class Source:
         self._thread.start()
 
     def _safe(self) -> None:
+        if not self.blocking:
+            priority.prefer()
         try:
             self._run()
         except Exception as e:                 # pragma: no cover - shown to the user
@@ -665,6 +668,8 @@ def split_worker(spec: tuple, out, stop, sent=None) -> None:
     src = None
     try:
         src = _build_source(spec)
+        if not src.blocking:
+            priority.prefer()
         sp = Splitter(src.fs)
         src.start()
         split_time, next_info, n_out = 0.0, 0.0, 0
@@ -3671,6 +3676,8 @@ class LiveReceiver:
             callback: Optional[Callable[[dict], None]] = None,
             interval: float = 1.0, duration: Optional[float] = None) -> dict:
         """Runs until stopped, end of source or `duration` seconds of signal. Returns the last state."""
+        if self._realtime():
+            priority.prefer()
         stop = self._stop = stop or threading.Event()
         if self.partner is not None:
             self.partner._stop = stop

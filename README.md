@@ -307,6 +307,7 @@ gnsslab/
   plots.py         plots for the command line (matplotlib)
   hackrf.py        recording via hackrf_transfer (receive only, transmit options blocked)
   hackrfreader.py  live: reads hackrf_transfer in a process of its own
+  priority.py      live: precedence over other programs for the receiving threads (macOS)
   cli.py           command line `gnsslab`
   gui.py           user interface (PySide6 + pyqtgraph)
   gui_live.py      user interface: live pages of tabs 2–5
