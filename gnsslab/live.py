@@ -672,7 +672,7 @@ def split_worker(spec: tuple, out, stop, sent=None) -> None:
             priority.prefer()
         sp = Splitter(src.fs)
         src.start()
-        split_time, next_info, n_out = 0.0, 0.0, 0
+        split_time, next_info, n_out, helpers = 0.0, 0.0, 0, set()
         while not stop.is_set():
             blocks = src.fetch(4)
             if not blocks:
@@ -696,6 +696,8 @@ def split_worker(spec: tuple, out, stop, sent=None) -> None:
                         continue
             if time.time() >= next_info:
                 next_info = time.time() + 1.0
+                if not src.blocking:
+                    priority.prefer_helpers(helpers)
                 out.put(("info", {"info": dict(src.info), "split_time": split_time,
                                   "filled": sp.filled, "inner_dropped": src.dropped,
                                   "reference_time": src.reference_time,
@@ -3676,7 +3678,8 @@ class LiveReceiver:
             callback: Optional[Callable[[dict], None]] = None,
             interval: float = 1.0, duration: Optional[float] = None) -> dict:
         """Runs until stopped, end of source or `duration` seconds of signal. Returns the last state."""
-        if self._realtime():
+        realtime, helpers = self._realtime(), set()
+        if realtime:
             priority.prefer()
         stop = self._stop = stop or threading.Event()
         if self.partner is not None:
@@ -3684,9 +3687,13 @@ class LiveReceiver:
             self.partner.source.start()
         self.source.start()
         next_cb = time.time() + interval
+        next_help = 0.0
         try:
             while not stop.is_set():
                 n = self.step()
+                if realtime and time.time() >= next_help:
+                    priority.prefer_helpers(helpers)
+                    next_help = time.time() + 1.0
                 if duration is not None and self.ring.end >= duration * self.fs:
                     break
                 if callback and time.time() >= next_cb:

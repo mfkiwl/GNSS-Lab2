@@ -622,8 +622,13 @@ and several emulators, recorded this time) took the computing time, from 287 to 
 * The guard reported a common drop of C/N0 for 18 s during the disturbance. Whether that
   was only the missing signal is not known: an antenna was to be covered at that time.
 
-The receiving threads now have precedence over other programs
-([stage 5](stage5_live.md#structure)); not yet live.
+The receiving threads have precedence over other programs since then
+([stage 5](stage5_live.md#structure)). The first version was not enough: live on 23
+December at 23:50, five minutes, ten computing threads for 30 s from 178 s on, then again a
+virtual machine and emulators. After the ten threads several seconds of signal of the
+first HackRF were missing; with the other programs both lost more than half of the
+signal from 240 s until the end. Before that the horizontal error was 6.2 m (median), 95 % below
+11.9 m, height 3.1 m too low. The version with the time-constraint class is not yet live.
 
 ## Does the ionosphere explain the position error?
 

@@ -78,7 +78,7 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
         err.start()
         threading.Thread(target=read, daemon=True).start()
         fh = open(capture, "wb") if capture else None
-        next_info = 0.0
+        next_info, helpers = 0.0, set()
 
         def ended() -> bool:
             return stop.is_set() or orphan()              # parent gone: stop too
@@ -101,6 +101,7 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
                     continue                              # blocks collects meanwhile
             if t >= next_info:
                 next_info = t + 0.5
+                priority.prefer_helpers(helpers)
                 out.put(("info", dict(info), list(messages)[-5:]))
         stopped = ended()
         code = _wait(proc) if stopped else proc.wait(5)

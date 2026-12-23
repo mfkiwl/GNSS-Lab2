@@ -33,25 +33,30 @@ In the wideband mode the split process does the reading. This holds for every
 band: a new band uses `HackRFSource` and never reads `hackrf_transfer` in the
 receiver itself.
 
-**Precedence over other programs (macOS).** The receiver needs little more than half a
-core, but it needs it in time. When other programs keep all fast cores busy, macOS moves a
-thread of normal priority to the slow ones; tracking falls behind and signal is lost
-(live on 23 December 2026: twice more than 25 s, [stage 16](stage16_two_hackrfs.md)).
-With the HackRF the threads for reading, splitting and tracking therefore ask for the
-class “user interactive” (`gnsslab/priority.py`); no special rights are needed. The
-satellite search stays in the background and takes longer while the computer is busy.
-Two pretended HackRFs with the recordings of 21 December, for 25 s ten computing
-threads of other programs beside them, five of these with the priority of a window:
+**Precedence over other programs (macOS).** The receiver needs only a part of one
+core, but it needs it in time. When other programs keep all fast cores busy, tracking
+falls behind and signal is lost (live on 23 December 2026: three times more than 25 s,
+[stage 16](stage16_two_hackrfs.md)). With the HackRF the threads for reading, splitting
+and tracking therefore use the time-constraint class of macOS, which is meant for audio
+and measuring (`gnsslab/priority.py`); no special rights are needed. The helper threads
+of these processes get it as well: a helper that holds Python's interpreter lock and gets
+no core would stop the tracking. The window itself stays as it is, the satellite search
+stays in the background and takes longer while the computer is busy.
 
-| | before | with precedence (two runs) |
+The window with two pretended HackRFs (recordings of 21 December) and other programs
+computing for 25 s, half of them or more with the priority of a window:
+
+| Threads of other programs | Precedence | Dropped by the receiver, per HackRF |
 |---|---|---|
-| Dropped by the receiver, per HackRF | 15 s | 0 s, 0 s |
-| Lost before the receiver, per HackRF | 0.2–0.3 s | 0.1 s, 0.5–0.7 s |
-| Farthest behind real time | 11.5 s | 0.9 s, 0.8 s |
+| 10 | class “user interactive” (first attempt) | 7.3 / 7.5 s |
+| 10 | time constraint | 0 / 0 s |
+| 10 | time constraint, helpers too (as built) | 0 / 0 s |
+| 16 | time constraint | several seconds |
+| 16 | time constraint, helpers too (as built) | 2.4 / 2.3 s |
 
-The rest is lost before the receiver: `hackrf_transfer` is a program of its own and
-keeps the normal priority. Not yet tried with real HackRFs, in the window or at
-20 MS/s; on Linux and Windows nothing changes.
+Under the heavier load some signal is also lost before the receiver: `hackrf_transfer` is
+a program of its own and keeps the normal priority. Not yet tried at 20 MS/s; on Linux and
+Windows nothing changes.
 
 **Ring buffer.** It holds the last 3 s as complex samples with absolute
 numbering. If the processing cannot keep up, the source drops blocks
