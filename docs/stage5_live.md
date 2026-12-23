@@ -155,7 +155,8 @@ its measured offset for ten minutes. For two minutes it then looks every 2 s, GP
 only for satellites whose Doppler is known; a wide search would hold up the others (live:
 57 s). Then the normal searches go on. Replay of the recording of 21 December with 25 s of
 noise in its place: the four GPS satellites were back 2 s after the noise ended, with
-time marks 4 s later. Not yet live.
+time marks 4 s later. Live on 23 December 2026 after a gap: back after 3 s
+([stage 16](stage16_two_hackrfs.md)).
 
 ## Results
 

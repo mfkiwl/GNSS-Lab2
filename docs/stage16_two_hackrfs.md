@@ -600,6 +600,28 @@ a longer stretch before the gap is used, otherwise the fit as before. Right afte
 return the epoch values themselves can still move by more than 30 m (few satellites, code
 not yet smoothed); the tie then starts afresh once more, as in the replay after 10 s.
 
+## Live run with the quick return (23 December 2026, 16:45)
+
+Ten minutes, the same setup, with the kept offset, the quick searches and the slope of
+the tie from the Dopplers. Again other programs (a virtual machine with up to five cores
+and several emulators, recorded this time) took the computing time, from 287 to 326 s;
+27.9 s of signal were lost.
+
+| | 15:35, before | 16:45, now |
+|---|---|---|
+| Signal lost | 25.8 s in 183–222 s | 27.9 s in 287–326 s |
+| GPS of the second HackRF found again after the end | 62 s | 3 s |
+| Second HackRF back in the position | 70 s | 11 s |
+| Tie | found afresh, 75 s after the end | kept, no new start |
+
+* First position after 47.8 s. Before the gap the horizontal error was 4.9 m (median),
+  95 % below 14.3 m, height 3.3 m too low, with up to twelve satellites; the tie did not
+  start afresh once in the whole run.
+* The first position after the gap, from four L2C satellites, was 55 m off; when the
+  second HackRF joined it was 34 m, 10 s later 15 m.
+* The guard reported a common drop of C/N0 for 18 s during the disturbance. Whether that
+  was only the missing signal is not known: an antenna was to be covered at that time.
+
 ## Does the ionosphere explain the position error?
 
 No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and
