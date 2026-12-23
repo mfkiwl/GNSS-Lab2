@@ -525,3 +525,24 @@ real carrier slips worse. What helps is a second satellite high in the sky.
 height was right to some metres: the entered height was one above sea level, the program
 expected it above the ellipsoid. It now converts by itself
 ([stage 4](stage4_position.md#heights)).
+
+## Live run in the interface (23 December 2026, 9:40)
+
+Ten minutes, L2C on the multi-band antenna and L1/E1 on the old one, both indoors at the
+window, as before.
+
+* Nothing dropped, no data gap, guard without a warning; Stop after 0.5 s, second start
+  and closing while receiving as before.
+* First position after 55.8 s, from the five L2C satellites alone; the second HackRF was
+  tied 4 s later. 550 positions, one every second, none left out.
+* The new height display works: above sea level and above the ellipsoid, and the deviation
+  from the exact position without a conversion by hand.
+* No position was marked as uncertain: PDOP was 8.5 at most in the medians over 30 s and
+  never reached 15. The mark itself therefore has not been seen live yet.
+* Horizontal error 13.6 m (median), 95 % below 40.7 m; height 19 m too high (median).
+  All satellites stood between south-west and west-north-west (PDOP 6 to 7): 29 m
+  (median). With G10 as sixth L2C satellite from 350 s on (PDOP 2.6): 11 m.
+* The estimated error of the radar view was too small here: 19 % of the positions were
+  nearer than the value, 86 % within 1.5 times and all within twice the value. The error
+  was again nearly constant, which the residuals cannot show
+  ([stage 4](stage4_position.md#estimated-error-of-the-radar-view)).
