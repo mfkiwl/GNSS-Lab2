@@ -1508,7 +1508,7 @@ def _nequick_coeff(navc, args, notes) -> Optional[dict]:
         notes.append("Galileo: ai0–ai2 received, but the NeQuick G files (MODIP, CCIR) are "
                      "missing – Klobuchar used")
         return None
-    notes.append(f"Galileo: ionosphere from NeQuick G (ai0 {ai['ai0']:.2f}, ai1 {ai['ai1']:.4f}, "
+    notes.append(f"Ionosphere from Galileo's NeQuick G (ai0 {ai['ai0']:.2f}, ai1 {ai['ai1']:.4f}, "
                  f"ai2 {ai['ai2']:.5f})")
     return {k: ai[k] for k in ("ai0", "ai1", "ai2")}
 
@@ -3491,7 +3491,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "satellites of the system and one measurement more than unknowns, "
                         "estimate = always, fixed = 0 (only GGTO/BGTO)")
     p.add_argument("--klobuchar", action="store_true",
-                   help="BeiDou and Galileo with the GPS ionosphere model (Klobuchar) "
+                   help="all satellites with the GPS ionosphere model (Klobuchar) "
                         "instead of BDGIM and NeQuick G")
     p.add_argument("--no-d2", action="store_true",
                    help="do not apply the BeiDou D2 corrections of the GEOs (beta): Δt for "

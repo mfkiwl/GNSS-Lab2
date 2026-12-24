@@ -119,7 +119,7 @@ class _Link:
         self.put("state", rx.channel_states(None), {k: (lc.eph, lc.tracker.prn) for k, lc in rx.channels.items()},
                  dict(dropped=src.dropped, backlog=src.backlog, info=dict(src.info),
                       load=rx.load(), compute_time=rx.compute_time, end=rx.ring.end,
-                      data_gaps=list(rx.data_gaps)))
+                      data_gaps=list(rx.data_gaps), ionosphere=rx.ionosphere()))
         if rx.has_corr is not None and len(rx.has_col.messages) != self._has:
             self._has = len(rx.has_col.messages)
             self.put("has", rx.has_corr, self._has, rx.has_col.repeats)
@@ -184,6 +184,7 @@ class RemoteReceiver:
         self._doppler: Dict[int, float] = {}
         self._states: List[dict] = []
         self._details: Dict[str, dict] = {}
+        self._ionosphere = dict.fromkeys(("iono_params", "bdgim", "nequick", "b1i_iono"))
 
     # what the first receiver asks for
     def step(self, max_blocks: int = 8) -> int:
@@ -203,6 +204,9 @@ class RemoteReceiver:
 
     def relative_doppler(self) -> Dict[int, float]:
         return self._doppler
+
+    def ionosphere(self) -> dict:
+        return self._ionosphere
 
     def load(self) -> Optional[float]:
         return self.load_value
@@ -248,7 +252,7 @@ class RemoteReceiver:
             self.source.dropped, self.source.backlog = z["dropped"], z["backlog"]
             self.source.info = z["info"]
             self.load_value, self.compute_time = z["load"], z["compute_time"]
-            self.data_gaps = z["data_gaps"]
+            self.data_gaps, self._ionosphere = z["data_gaps"], z["ionosphere"]
         elif m[0] == "detail":
             self._details[m[1]] = m[2]
         elif m[0] == "has":

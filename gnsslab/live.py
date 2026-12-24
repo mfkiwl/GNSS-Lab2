@@ -3181,9 +3181,7 @@ class LiveReceiver:
         # the epoch must lie in the signal of both: the second stream may arrive later
         end_b = min(k.sample[-1] for k in other) / self.partner.fs - 0.25
         s = min(s, (end_b - self.tie.expected(s / self.fs)) * self.fs)
-        corr = po.Corrections(ionosphere=self.par.ionosphere,
-                              troposphere=self.par.troposphere, iono_params=self.iono,
-                              isb=self.par.isb)
+        corr = self._corrections()
         was = self.tie.usable
         note = self.tie.update(chans, other, s, self.fs, self.partner.fs, corr,
                                self.par.mask_deg,
@@ -3193,6 +3191,23 @@ class LiveReceiver:
         if not (was and self.tie.usable):
             return chans            # just tied: joint from the next epoch, which waits for B
         return twodev.joint_channels(chans, other, self.tie.tie, self.fs, self.partner.fs)
+
+    def ionosphere(self) -> dict:
+        """The received ionosphere models by name (Corrections)."""
+        return {"iono_params": self.iono, "bdgim": self.bdgim, "nequick": self.nequick,
+                "b1i_iono": self.b1i_iono}
+
+    def _corrections(self) -> po.Corrections:
+        """Ionosphere models of this receiver; what it has not received comes from the
+        second HackRF (Galileo or BeiDou may be there only)."""
+        models = self.ionosphere()
+        if self.partner is not None:
+            other = self.partner.ionosphere()
+            models = {k: v or other[k] for k, v in models.items()}
+        if models["bdgim"]:
+            models["b1i_iono"] = None
+        return po.Corrections(ionosphere=self.par.ionosphere,
+                              troposphere=self.par.troposphere, isb=self.par.isb, **models)
 
     def _collect_channels(self) -> Tuple[List[po.Channel], List[int]]:
         """Channels with time mark and ephemeris for the position, and the
@@ -3255,10 +3270,7 @@ class LiveReceiver:
             return
         if self.t0 is None:
             self.t0 = max(t for _, t in meas) + 0.070 - s / self.fs
-        corr = po.Corrections(ionosphere=self.par.ionosphere,
-                              troposphere=self.par.troposphere, iono_params=self.iono,
-                              isb=self.par.isb, bdgim=self.bdgim, nequick=self.nequick,
-                              b1i_iono=None if self.bdgim else self.b1i_iono)
+        corr = self._corrections()
         if self.par.d2 and any(self._d2_counts):
             corr.bds_d2 = self.d2
         if self.sbas is not None:

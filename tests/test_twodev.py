@@ -327,6 +327,7 @@ def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
     class A(live.LiveReceiver):
         def __init__(self):                     # only what _position needs
             self.fs, self.next_pos, self.iono = fs, 0, None
+            self.bdgim = self.nequick = self.b1i_iono = None
             self.ring = SimpleNamespace(end=0)
             self.par = live.LiveParams(fs=fs)
             self.source = SimpleNamespace(time_reliable=False)
@@ -336,6 +337,8 @@ def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
             self.partner = SimpleNamespace(
                 ring=SimpleNamespace(end=0), fs=fs, channels={}, source=self.source,
                 expect=lambda sample: None, relative_doppler=dict,
+                ionosphere=lambda: dict.fromkeys(
+                    ("iono_params", "bdgim", "nequick", "b1i_iono")),
                 _collect_channels=lambda: ([chan(2, self.partner.ring.end)], []))
 
         def _share_time(self):

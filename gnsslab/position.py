@@ -688,7 +688,7 @@ class Corrections:
     isb_b3i_m: float = 0.0    # stage 19: bias added to BeiDou B3I pseudoranges [m]
     bdgim: Optional[dict] = None              # stage 7: BDGIM α1–α9 (BeiDou ionosphere)
     b1i_iono: Optional[dict] = None           # stage 7 step 7: BeiDou Klobuchar (D1)
-    nequick: Optional[dict] = None            # Galileo ai0, ai1, ai2 for NeQuick G
+    nequick: Optional[dict] = None            # Galileo ai0, ai1, ai2 for NeQuick G (all systems)
     sbas: Optional[object] = None             # stage 6D: sbas.Corrections (state) or None
     sbas_messages: Optional[list] = None      # stage 6D: decoded SBAS messages (with sample)
     bds_d2: Optional[object] = None           # d2nav.D2Corrections (BeiDou GEO, beta) or None
@@ -804,7 +804,10 @@ def sat_model(eph: dict, tsv: float, x: np.ndarray, corr: "Corrections", iono: d
                 week = eph.get("week") or 0
                 delay += bdgim_delay(corr.bdgim, lla[0], lla[1], az, el,
                                      mjd_from_gps(week, t_tx + travel), f_sig)
-            elif corr.nequick and system in ("galileo", "e5a", "e5b"):
+            elif corr.nequick and (system in ("galileo", "e5a", "e5b") or eph.get("week")):
+                # NeQuick G for every signal once Galileo's coefficients are there: over
+                # Europe Klobuchar is 1.1 m too long on L1, at night most of all
+                # (docs/stage6_galileo.md), which pushed the height down
                 from .nequick import delay_for
                 delay += delay_for(corr.nequick, lla, ecef_to_lla(sat),
                                    eph.get("week") or 0, t_tx + travel, f_sig)

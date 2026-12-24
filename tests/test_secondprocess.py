@@ -115,3 +115,18 @@ def test_messages_of_the_second_process():
     rx._take(("has", SimpleNamespace(used=0, rejected={}), 4, 1))
     assert rx.has_corr.used == 7 and rx.has_corr.rejected == {"old": 2}
     assert len(rx.has_col.messages) == 4
+
+
+def test_first_receiver_uses_the_ionosphere_of_the_second():
+    """Galileo only on the second HackRF: its NeQuick coefficients count for all."""
+    a = live.LiveReceiver(live.Source(2e6), live.LiveParams(guard=False, cache=None))
+    b = live.LiveReceiver(live.Source(2e6), _params(cache=None))
+    a.attach(b)
+    assert a._corrections().nequick is None
+    b.nequick, b.b1i_iono = {"ai0": 70.0, "ai1": 0.0, "ai2": 0.0}, {"alpha0": 1e-8}
+    a.iono = {"own": 1}
+    b.iono = {"other": 1}
+    c = a._corrections()
+    assert c.nequick is b.nequick and c.iono_params is a.iono and c.b1i_iono is b.b1i_iono
+    a.bdgim = {"alpha1": 1.0}
+    assert a._corrections().b1i_iono is None

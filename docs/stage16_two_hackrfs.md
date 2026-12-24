@@ -804,12 +804,42 @@ Ten minutes, both HackRFs, window covered from 25 s on, same setup as at 21:02.
 * **Position:** horizontal error 4.8 m (median) until 480 s and 4.4 m afterwards. The height was
   7.3 m too low, afterwards 10.3 m; the cause of this is still open.
 
+## Why is the height too low?
+
+In 14 live runs with two HackRFs from 21 to 24 December 2026 the height was 3.7 m too low on
+average (median of each run; scatter from run to run 3.5 m, range −11.0 to +3.6 m). Runs with
+PDOP above 6 are left out.
+
+| Cause | Evidence | Share |
+|---|---|---|
+| Ionosphere model (Klobuchar) too long | difference to CODE's map of 22 December, put through the geometry of each run | −0.6 to −3.5 m, mean −1.8 m, most at night |
+| Reflections at the window | the same satellite on L1 and L2C at the same moment: the difference scatters by 3.4 m from satellite to satellite, 2.4 m per signal | no fixed sign; enough for the scatter from run to run |
+| Reference height | map and estimated height of the antenna above ground | uncertain by 2 to 3 m |
+
+* **Fixed:** all satellites now use NeQuick G once Galileo's coefficients are received
+  ([stage 6](stage6_galileo.md#ionosphere-nequick-g)). Until then the coefficients received
+  by the second HackRF never reached the first one, which computes the position: every run with
+  two HackRFs used Klobuchar throughout. Recalculated for the 14 runs the mean goes from −3.7
+  to −2.9 m, at night by 2 to 3 m. With the map itself it would be −1.9 m.
+* **What remains**, −1.9 ± 0.9 m, is within the uncertainty of the reference height. It is not
+  corrected: a fixed offset would only fit this window.
+* **Limits:** the map is that of 22 December for all days. The troposphere model is right to a
+  few decimetres and was not changed.
+* **Replay** of the recordings of 21 December (15:18 UTC, 300 s, the same course with both
+  models): no gain at this time of day. Horizontal error on average about 0.5 m larger with
+  NeQuick G, height up to 4.5 m higher at the start and equal at the end, residuals 1.75 instead of
+  1.42 m. A gain is expected in the evening and at night; no recording and no live run shows
+  it yet.
+* **Found on the way:** two real-time replays of the same recording differed by about 4 m to the
+  east for more than two minutes. One had its first position 10 s earlier, with PDOP 22. A bad start
+  seems to act on for minutes; not yet examined.
+
 ## Does the ionosphere explain the position error?
 
 No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and
 L1/E1) the
 delay of every satellite was taken from CODE's rapid map of that day and compared with the
-GPS broadcast model (Klobuchar, simplified also for Galileo); the differences were put
+GPS broadcast model (Klobuchar, which these runs also used for Galileo); the differences were put
 through the geometry of each position.
 
 * Slant delay (median): 2.4 to 2.9 m by the map, 3.2 to 4.4 m by the model.

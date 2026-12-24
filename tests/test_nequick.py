@@ -49,3 +49,34 @@ def test_delay_for_absurd_input_gives_zero():
     assert nq.delay_for(ai, (50.0, 7.0, 100.0), sat, 10**9, 0.0) == 0.0
     assert nq.delay_for(ai, (50.0, 7.0, 100.0), sat, 2400, float("nan")) == 0.0
     assert nq.delay_for(ai, (50.0, 7.0, 5e7), sat, 2400, 1000.0) == 0.0
+
+
+def test_all_systems_use_nequick_once_received():
+    """GPS too (L1 and, scaled, L2C); BeiDou keeps its BDGIM; without a week Klobuchar."""
+    from gnsslab import cnav
+    from gnsslab import navigation as nv
+    from gnsslab import position as po
+    lla = (50.0, 7.0, 100.0)
+    rx, tow = po.lla_to_ecef(*lla), 345600.0 + 79200.0                # 22 h UT
+    ai = {"ai0": 78.0, "ai1": 0.105, "ai2": -0.0032}
+    eph = max((nv.example_ephemeris(p, nv.toe_for(tow), 2448) for p in range(1, 33)),
+              key=lambda e: po.azimuth_elevation(rx, po.satellite_position(e, tow))[1])
+
+    eph["week"] = 2448
+
+    def iono(eph, **models):
+        def model(**kw):
+            return po.sat_model(eph, tow, rx, po.Corrections(troposphere=False, **kw),
+                                nv.EXAMPLE_IONO_UTC, lla)
+        m = model(**models)
+        want = nq.delay_for(ai, lla, po.ecef_to_lla(m.sat), 2448, tow)
+        return m.model - model(ionosphere=False).model, want
+    d, want = iono(eph, nequick=ai)
+    assert d == pytest.approx(want, abs=0.02) and 0.2 < d < 1.4
+    assert iono(eph)[0] > 1.45                       # Klobuchar's night value: 5 ns
+    l2 = max((cnav.example_ephemeris(p, nv.toe_for(tow), 2448, "l2c") for p in range(1, 33)),
+             key=lambda e: po.azimuth_elevation(rx, po.satellite_position(e, tow))[1])
+    l2["week"] = 2448
+    d, want = iono(l2, nequick=ai)
+    assert d == pytest.approx(want * (1575.42 / 1227.6) ** 2, abs=0.03)
+    assert iono(dict(eph, week=None), nequick=ai)[0] == pytest.approx(iono(eph)[0], abs=1e-6)

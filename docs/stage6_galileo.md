@@ -485,8 +485,16 @@ grid and the twelve CCIR files are in gnsslab/data/nequick, unchanged.
   (tests/test_nequick.py); about 6 ms per ray in Python. The position model
   caches the delay (0.01° at the receiver, 0.05° for the satellite, 30 s).
 * **Use:** `gnsslab pos`, live operation and the user interface use NeQuick G
-  for the Galileo satellites as soon as word 5 has arrived (note in the
-  output); `--klobuchar` switches back to the GPS model.
+  as soon as word 5 has arrived (note in the output) – since 24 December 2026 for all
+  satellites, GPS and GLONASS included; BeiDou keeps its BDGIM if that was received. With
+  two HackRFs it is enough that one of them receives Galileo. `--klobuchar` switches back
+  to the GPS model.
+* **Why for GPS too:** 22 December 2026 against CODE's rapid map, slant delays on L1 to the
+  south, south-west and north-west at 12 to 75° elevation, every two hours: Klobuchar
+  1.1 m too long on average (RMS 1.3 m), NeQuick G 0.1 m (RMS 0.6 m). At night Klobuchar is a
+  constant 5 ns, 1.5 m at the zenith, where the map shows 0.6 to 0.9 m. Only around
+  noon are both equally good. Delays that are too long push the height down
+  ([stage 16](stage16_two_hackrfs.md#why-is-the-height-too-low)).
 * **Real recording** (11 December 2026, 17:21 UTC): ai0 130.0, ai1 −0.262,
   ai2 −0.0073 → Az 93 sfu at μ 56°. E34 at 25° elevation: 20.5 TECU =
   3.3 m (Klobuchar with its default values: 6.4 m); residual of E34 +0.9 m.
