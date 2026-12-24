@@ -695,11 +695,32 @@ Ten minutes in the window, both HackRFs, no artificial load.
   error rose to 11.4 m (median), at most 42.5 m, and the longest time without a position was
   4.8 s. The first part of the loss (480 to 500 s) came under light load and hit both
   HackRFs at once.
-* **Probable cause: App Nap.** Afterwards, with pretended HackRFs, macOS put the program with
+* **Possible causes.** Afterwards, with pretended HackRFs, macOS put the program with
   all its child processes to the lowest priority as soon as its window had been in the
   background for a while, and the signal was lost in the same way. The receiver now prevents
   this ([stage 5](stage5_live.md)). The priorities were not recorded during the live run, so
-  that it was the cause there too is not proven; a live run with the change is still to come.
+  it is not proven that this was the cause there; the next run showed a second possible one.
+
+## Live run with the window covered (24 December 2026, 16:49)
+
+Ten minutes, both HackRFs, the window covered from 25 s on. Every half second the priority and
+computing time of the threads were recorded. A virtual machine, emulators and tests of
+other programs ran for part of the time.
+
+* **App Nap stayed away:** the computing threads kept the time-constraint class for the whole
+  run, and the process hardly ever waited for a core.
+* **Signal lost all the same:** from 471 s on the receiver dropped 11.0 s of HackRF A (L2C);
+  another 3.0 s were missing before the receiver. HackRF B lost nothing. The longest time
+  without a position was 19.0 s.
+* **Cause: the process itself is at its limit.** Python runs the threads of a process on one core
+  at a time. The window needed about 0.3 of it, tracking and the other threads about 0.65.
+  Together they rose from 0.67 in the first minute to 1.0 shortly before the loss.
+  Other programs on all cores then make every step slower, and there is nothing left
+  to make up for it. More precedence cannot help here. Either the window has to need less, or the
+  receiver needs a process of its own; neither is done yet.
+* **Position until 480 s:** 414 epochs with up to 12 satellites, first position after 59.8 s.
+  Horizontal error 6.0 m (median), 95 % below 14.1 m, height 5.3 m too low. Afterwards 15.1 m
+  horizontally (median) with fewer satellites.
 
 ## Does the ionosphere explain the position error?
 

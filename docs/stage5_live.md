@@ -76,8 +76,10 @@ With 16 threads much signal is still lost before the receiver (19.7 s in the cov
 both HackRFs together) and the satellites are lost with it: `hackrf_transfer` is a program
 of its own and keeps the normal priority. With 10 and 2 threads nothing was lost there. Live with two HackRFs and ten
 threads: nothing dropped, 33 ms lost before the receiver. In a later live run beside a
-virtual machine and emulators 18.6 s were lost all the same, before App Nap was dealt with
-([stage 16](stage16_two_hackrfs.md)); a live run with the present state is still to come. Not yet tried at 20 MS/s; on Linux and
+virtual machine and emulators 18.6 s were lost all the same, and
+11.0 s on one HackRF in a run with the present state. The precedence held there; the window
+and the tracking together had used up the one core that Python gives a process
+([stage 16](stage16_two_hackrfs.md)). Not yet tried at 20 MS/s; on Linux and
 Windows nothing changes.
 
 **Ring buffer.** It holds the last 3 s as complex samples with absolute
