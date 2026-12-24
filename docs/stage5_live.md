@@ -77,7 +77,7 @@ both HackRFs together) and the satellites are lost with it: `hackrf_transfer` is
 of its own and keeps the normal priority. With 10 and 2 threads nothing was lost there. Live with two HackRFs and ten
 threads: nothing dropped, 33 ms lost before the receiver. In a later live run beside a
 virtual machine and emulators 18.6 s were lost all the same, and
-11.0 s on one HackRF in a run with the present state. The precedence held there; the window
+11.6 s on each of two HackRFs in the run after it. The precedence held there; the window
 and the tracking together had used up the one core that Python gives a process
 ([stage 16](stage16_two_hackrfs.md)). Not yet tried at 20 MS/s; on Linux and
 Windows nothing changes.
@@ -95,7 +95,9 @@ cloud and radar when there is a new position. With two HackRFs (recordings of 21
 | receiver | 0.50 | 0.48 |
 | whole process | 0.76 | 0.55 |
 
-Not yet confirmed in a live run.
+Confirmed in a live run: 0.08 to 0.13 for the window instead of 0.28 to 0.33. Beside heavy
+work of other programs signal is lost all the same, because the tracking itself then takes
+longer ([stage 16](stage16_two_hackrfs.md)).
 
 **Ring buffer.** It holds the last 3 s as complex samples with absolute
 numbering. If the processing cannot keep up, the source drops blocks

@@ -711,19 +711,49 @@ other programs ran for part of the time.
 
 * **App Nap stayed away:** the computing threads kept the time-constraint class for the whole
   run, and the process hardly ever waited for a core.
-* **Signal lost all the same:** from 471 s on the receiver dropped 11.0 s of HackRF A (L2C);
-  another 3.0 s were missing before the receiver. HackRF B lost nothing. The longest time
-  without a position was 19.0 s.
+* **Signal lost all the same:** from 471 s on the receiver dropped 11.6 s of each HackRF;
+  about another 3 s of each were missing before the receiver. The longest time without a
+  position was 19.0 s.
 * **Cause: the process itself is at its limit.** Python runs the threads of a process on one core
   at a time. The window needed about 0.3 of it, tracking and the other threads about 0.65.
   Together they rose from 0.67 in the first minute to 1.0 shortly before the loss.
   Other programs on all cores then make every step slower, and there is nothing left
   to make up for it. More precedence cannot help here. Since then the window needs far less
-  ([stage 5](stage5_live.md)); a live run with that is still to come. If it is not enough, the
-  receiver needs a process of its own.
+  ([stage 5](stage5_live.md)); the next live run shows that this alone is not enough.
 * **Position until 480 s:** 414 epochs with up to 12 satellites, first position after 59.8 s.
   Horizontal error 6.0 m (median), 95 % below 14.1 m, height 5.3 m too low. Afterwards 15.1 m
   horizontally (median) with fewer satellites.
+
+## Live run with the lighter window (24 December 2026, 21:02)
+
+Same setup: ten minutes, both HackRFs, window covered from 25 s on. Beside it ran a virtual
+machine, compilers and tests of other programs, from about 390 s on nearly without a break.
+
+* **The window is lighter in the live run as well:** 0.08 to 0.13 of a core instead of
+  0.28 to 0.33.
+* **Far more signal lost all the same:** the receiver dropped about 43.5 s of each HackRF, the
+  first 0.1 s at 406 s, most of it from 440 s on. For HackRF A another 11.6 s were missing before
+  the receiver. The longest time without a position was 100.4 s.
+* **Cause: the same tracking takes longer on a busy computer.** The precedence held, and the
+  process hardly ever waited for a core. But the computing time of the receiver rose with the
+  load of the other programs:
+
+| 120 to 400 s, load of other programs | receiver (share of one core) | whole process |
+|---|---|---|
+| below 2 cores | 0.55 | 0.64 |
+| 2 to 4 cores | 0.61 | 0.73 |
+| 4 to 6 cores | 0.65 | 0.76 |
+| above 6 cores | 0.82 | 0.96 |
+
+  From 400 to 470 s it was 0.90, and 1.05 with the window. Why a core gets less done then
+  (shared caches and memory, lower clock) was not measured.
+* **What follows:** both HackRFs are tracked one after the other in the same thread. Moving
+  only the window to another process would gain about 0.1 of a core, too little. Tracking each
+  HackRF in a process of its own would share the load between two cores. Not built yet. Until
+  then: no heavy work on the computer while receiving with two HackRFs.
+* **Position before the loss (until 446 s):** 376 epochs with up to 11 satellites, first
+  position after 70.8 s. Horizontal error 3.1 m (median), 95 % below 9.2 m, height 1.8 m too
+  low. After 480 s only 19 positions.
 
 ## Does the ionosphere explain the position error?
 
