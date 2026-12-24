@@ -163,6 +163,38 @@ def test_remaining_offset_of_the_second_hackrf(scene):
     assert max(np.linalg.norm(s.ecef - rx) for s in sols) < 1.0
 
 
+def test_weak_satellite_does_not_move_the_second_hackrf(scene):
+    """24 December 2026: G09 on L2C with 22 dB-Hz and 10 m of multipath moved the offset
+    of the second HackRF, and the height by 11 m. Weighted, it hardly counts."""
+    from gnsslab import estimation as es
+    rx, prns = scene
+    a = [_channel(p, rx, 0.3e-6, 0.0, 4e6, l2c=True) for p in prns[:4]]
+    a[3] = _channel(prns[3], rx, 0.3e-6, 0.0, 4e6, l2c=True, delay_m=20.0)
+    b = [_channel(p, rx, 0.3e-6, 0.0, 4e6) for p in prns[2:7]]
+    joint = twodev.joint_channels(a, b, twodev.Tie(0.0, 0.0), 4e6, 4e6)
+    joint = [po.replace(k, cn0=np.full(len(k.sample), 25.0 if i == 3 else 45.0))
+             for i, k in enumerate(joint)]
+    estimator = es.Estimator(4e6, es.EstimatorParams(), 5.0)
+    sols = po.positions(joint, 4e6, 5.0, estimator=estimator)
+    assert max(abs(s.dev_m) for s in sols) < 0.5
+    assert max(np.linalg.norm(s.ecef - rx) for s in sols[1:]) < 2.0      # first: snapshot
+
+
+def test_cn0_of_the_unfinished_block():
+    """The newest block has no C/N0 yet: the value before counts, not "unknown"."""
+    n = 1000
+    cn0 = np.full(n, 28.0)
+    cn0[900:] = np.nan
+    k = po.Channel(1, {}, np.arange(n) * 4000.0, np.ones(n, bool), 0, 0.0, cn0=cn0,
+                   period_s=1e-3)
+    assert k.cn0_at(500 * 4000.0) == 28.0 and k.cn0_at(999 * 4000.0) == 28.0
+    k.cn0 = np.r_[np.full(10, 28.0), np.full(3000, np.nan)]        # noise only since 3 s
+    k.sample = np.arange(3010) * 4000.0
+    assert k.cn0_at(3005 * 4000.0) == 20.0
+    k.cn0 = np.full(3010, np.nan)
+    assert k.cn0_at(3005 * 4000.0) is None
+
+
 def test_ionosphere_free(scene):
     """An ionosphere the model does not know (2–9 m on L1, (f1/f2)² more on L2C):
     one band alone is metres off, the combination of L1 and L2C is not."""

@@ -645,10 +645,39 @@ same test as an hour before:
   taken from the pilot codes. The tie moved by 1.27 ms, because the two HackRFs lost pieces
   of different length, and was found afresh 2 s later.
 * First position after 69.8 s. Horizontal error 7.7 m (median), 95 % below 21 m, height
-  11.4 m too low (median): higher than in the evening runs. The satellites were others, and the
-  cause was not examined.
+  11.4 m too low (median): higher than in the evening runs; the cause is explained in the
+  next section.
 * The virtual machine that had taken most of the time in the runs before did not run
   during this one.
+
+## Weak satellites and the offset of the second HackRF (24 December 2026)
+
+In the run of 0:48 the height was 11 m too low. The solution keeps one offset for the
+second HackRF, what the tie leaves over. It came from the snapshot, in which every
+satellite counts alike and the pseudoranges are not smoothed. G09 on L2C, with 22 dB-Hz
+about 10 m off, moved it by 3–12 m, and the position went with it. The offset is now
+computed from the smoothed pseudoranges, weighted by C/N0.
+
+| Median error | before | now |
+|---|---|---|
+| Recording of 21 December, 10 min: horizontal / 3D | 7.1 / 12.7 m | 5.6 / 7.9 m |
+| the same, 95 %: horizontal / 3D | 19.3 / 27.1 m | 15.1 / 17.2 m |
+
+For the live runs there is no recording. Refitting their stored residuals with a free
+offset, every epoch by itself, shows what the offset costs (3D, median):
+
+| Live run | as computed | offset free, weighted |
+|---|---|---|
+| 23 December 14:27 | 12.7 m | 11.7 m |
+| 23 December 15:35 | 7.5 m | 5.9 m |
+| 23 December 16:45 | 9.8 m | 10.5 m |
+| 23 December 23:50 | 7.6 m | 5.4 m |
+| 24 December 0:48 | 15.1 m | 4.7 m |
+
+A second fault showed up on the way: live, the C/N0 of the newest block is often not
+computed yet (with Galileo, by the length of its blocks, at about every third epoch). The satellite then counted like
+a strong one (45 dB-Hz). Now the last value counts. This concerns every live run, also with one
+HackRF; how much it changes there was not measured. Neither change has been live yet.
 
 ## Does the ionosphere explain the position error?
 

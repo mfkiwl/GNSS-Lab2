@@ -454,12 +454,23 @@ class Channel:
         return C / self.carrier_hz
 
     def cn0_at(self, s: float) -> Optional[float]:
-        """C/N0 [dB-Hz] at sample s (None if unknown)."""
+        """C/N0 [dB-Hz] at sample s (None if unknown).
+
+        The estimate comes in blocks of 0.2–0.4 s and the newest one is still empty
+        (live, Galileo: at about every third epoch). Then the last value of the second
+        before counts. Without any there the estimate found no signal: 20 dB-Hz.
+        Unknown would be weighted like a strong signal."""
         if self.cn0 is None:
             return None
         k = min(max(int(np.searchsorted(self.sample, s)), 0), len(self.sample) - 1)
         v = float(self.cn0[k])
-        return v if np.isfinite(v) else None
+        if np.isfinite(v):
+            return v
+        before = self.cn0[max(0, k - int(round(1.0 / self.period_s))):k]
+        good = before[np.isfinite(before)]
+        if good.size:
+            return float(good[-1])
+        return 20.0 if np.isfinite(self.cn0).any() else None
 
     def t_sv(self, s: float) -> Optional[float]:
         """Satellite time received at sample s (None outside / invalid)."""
@@ -831,7 +842,8 @@ def has_datum(corr: Corrections, meas, ephs: Dict[int, dict]) -> None:
 
 def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
                    corr: Corrections, max_iter: int = 15,
-                   est: Sequence[str] = (), device: Sequence[int] = ()):
+                   est: Sequence[str] = (), device: Sequence[int] = (),
+                   weights: Optional[Dict[int, float]] = None):
     """Gauss-Newton solution. Returns (x, b, biases, H, residuals, az_el, iterations).
 
     Unknowns: position, receiver clock b and, for every system in `est`
@@ -841,6 +853,8 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
 
     device (stage 16): satellites received by a second HackRF; they get one more
     column, the clock of that device against the first ("device" in biases).
+
+    weights: 1/sigma per satellite (any common factor); None = all alike.
     """
     x = np.zeros(3)
     b = 0.0
@@ -856,6 +870,7 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
     iono = corr.iono_params or nav.EXAMPLE_IONO_UTC
     has_datum(corr, meas, ephs)
     n = len(meas)
+    w = np.array([1.0 if weights is None else weights[p] for p, _ in meas])
     cols = 4 + len(est) + (1 if dev else 0)
     for it in range(1, max_iter + 1):
         h = np.zeros((n, cols))
@@ -879,7 +894,7 @@ def _least_squares(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: f
                 h[j, col[sy]] = 1.0
             if prn in dev:
                 h[j, col["device"]] = 1.0
-        dx, *_ = np.linalg.lstsq(h, dz, rcond=None)
+        dx, *_ = np.linalg.lstsq(h * w[:, None], dz * w, rcond=None)
         x = x + dx[:3]
         b += dx[3]
         for e, c in col.items():
