@@ -828,8 +828,14 @@ PDOP above 6 are left out.
 * **Replay** of the recordings of 21 December (15:18 UTC, 300 s, the same course with both
   models): no gain at this time of day. Horizontal error on average about 0.5 m larger with
   NeQuick G, height up to 4.5 m higher at the start and equal at the end, residuals 1.75 instead of
-  1.42 m. A gain is expected in the evening and at night; no recording and no live run shows
-  it yet.
+  1.42 m. A gain is expected in the evening and at night.
+* **Live run** of 24 December, 22:41 UTC, 10 minutes with both HackRFs: the coefficients came
+  from the second HackRF after 42 s and were used from then on. 568 positions without a gap, 0 s
+  lost on both, first position after 38.8 s. Median height error after the switch −3.5 m;
+  recalculated for the same positions with Klobuchar it would be −5.1 m, with the map −3.3 m. Up
+  to 480 s: horizontal error 3.3 m (median) and 8.6 m (95 %), height −3.3 m. One run: the size of
+  the gain is calculated, not measured side by side, and the first two minutes were still
+  about 11 m too low.
 * **Found on the way:** two real-time replays of the same recording differed by about 4 m to the
   east for more than two minutes. One had its first position 10 s earlier, with PDOP 22. A bad start
   seems to act on for minutes; not yet examined.
