@@ -699,7 +699,9 @@ Ten minutes in the window, both HackRFs, no artificial load.
   all its child processes to the lowest priority as soon as its window had been in the
   background for a while, and the signal was lost in the same way. The receiver now prevents
   this ([stage 5](stage5_live.md)). The priorities were not recorded during the live run, so
-  it is not proven that this was the cause there; the next run showed a second possible one.
+  it is not proven that this was the cause there. It is plausible for some of the earlier
+  losses as well, because the computer was used for other work during some runs. The next run
+  showed a second possible cause.
 
 ## Live run with the window covered (24 December 2026, 16:49)
 
@@ -716,8 +718,9 @@ other programs ran for part of the time.
   at a time. The window needed about 0.3 of it, tracking and the other threads about 0.65.
   Together they rose from 0.67 in the first minute to 1.0 shortly before the loss.
   Other programs on all cores then make every step slower, and there is nothing left
-  to make up for it. More precedence cannot help here. Either the window has to need less, or the
-  receiver needs a process of its own; neither is done yet.
+  to make up for it. More precedence cannot help here. Since then the window needs far less
+  ([stage 5](stage5_live.md)); a live run with that is still to come. If it is not enough, the
+  receiver needs a process of its own.
 * **Position until 480 s:** 414 epochs with up to 12 satellites, first position after 59.8 s.
   Horizontal error 6.0 m (median), 95 % below 14.1 m, height 5.3 m too low. Afterwards 15.1 m
   horizontally (median) with fewer satellites.

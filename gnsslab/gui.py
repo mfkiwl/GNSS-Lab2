@@ -16,6 +16,7 @@ Compute-intensive steps run in a background thread.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import sys
@@ -260,6 +261,36 @@ def _cell(text, alignment=QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter):
     it = QtWidgets.QTableWidgetItem(str(text))
     it.setTextAlignment(alignment)
     return it
+
+
+def _fill_changed(table, rows) -> None:
+    """Fills a table with rows of cells (text, style, make); make(item) dresses a new item.
+    The items stay and only changed text is set: new items for everything twice per second
+    took more computing time than all plots together. The tooltip belongs to the style."""
+    head = table.horizontalHeader()
+    changed = table.rowCount() != len(rows)
+    table.setRowCount(len(rows))
+    for i, row in enumerate(rows):
+        for j, (text, style, make) in enumerate(row):
+            it = table.item(i, j)
+            same = it is not None and it.data(CELL_STYLE) == style
+            if same and it.text() == text:
+                continue
+            if not changed:                         # the widths once for all cells
+                changed = True
+                head.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
+            if same:
+                it.setText(text)
+                continue
+            it = QtWidgets.QTableWidgetItem(text)
+            it.setData(CELL_STYLE, style)
+            make(it)
+            table.setItem(i, j, it)
+    if changed:
+        head.setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+
+
+CELL_STYLE = QtCore.Qt.UserRole + 1
 
 
 # new entries only at the end: the settings store the index
@@ -2487,6 +2518,14 @@ def _live_text(z: dict) -> str:
     return "<br>".join(x for x in lines if x)
 
 
+def _news(plot, content) -> bool:
+    """Does the plot have to be drawn anew? Remembers what it shows."""
+    if getattr(plot, "shown_content", _news) == content:
+        return False
+    plot.shown_content = content
+    return True
+
+
 def _draw_live(z: dict, exact, p_sky, p_cloud, p_radar, radar_label) -> None:
     """Sky view, cloud and radar of a live state (tabs 5 and 6)."""
     s, zz, chans = z["solution"], z["summary"], z["channels"]
@@ -2498,8 +2537,12 @@ def _draw_live(z: dict, exact, p_sky, p_cloud, p_radar, radar_label) -> None:
         rejected = s is not None and k["prn"] in s["rejected"]
         color = "#d62728" if rejected else ("#1f77b4" if k["used"] else "#999999")
         sats[_sat_name(k)] = (k["az"], k["el"], color)
-    _sky(p_sky, sats)
+    if _news(p_sky, {n: (round(a), round(e), c) for n, (a, e, c) in sats.items()}):
+        _sky(p_sky, sats)
 
+    # A state comes twice per second, a position once: without a new one the plots stay.
+    if not _news(p_cloud, (z["points"][-1][3] if zz and z["points"] else None, exact)):
+        return
     # position cloud relative to the moving mean
     p_cloud.clear()
     if zz and z["points"]:
@@ -3275,8 +3318,8 @@ class LiveTab(QtWidgets.QWidget):
 
         # channel table
         chans = z["channels"]
-        self.table.setRowCount(len(chans))
-        for i, k in enumerate(chans):
+        rows, dark = [], _dark()
+        for k in chans:
             values = (_sat_name(k) + (" (B)" if k.get("device") else ""), k["state"],
                       "–" if k["cn0"] is None else f"{k['cn0']:.1f}",
                       "–" if k["doppler"] is None else f"{k['doppler']:+.0f}",
@@ -3285,21 +3328,26 @@ class LiveTab(QtWidgets.QWidget):
                       "–" if k["az"] is None else f"{k['az']:.0f}°",
                       "–" if k["el"] is None else f"{k['el']:.0f}°",
                       "–" if k["residual"] is None else f"{k['residual']:+.1f}")
-            for j, w in enumerate(values):
-                it = QtWidgets.QTableWidgetItem(w)
-                if j != 1:
-                    it.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-                if k["used"]:
-                    it.setForeground(QtGui.QColor(_color("green")))
-                parts = [p for p in w.split(" + ") if p in self.OSNMA_TIPS] if j == 7 else []
-                if parts:                                  # OSNMA/EGNOS/HAS column
-                    it.setForeground(QtGui.QColor(_color(self.OSNMA_TIPS[parts[0]][0])))
-                    it.setToolTip("\n".join(self.OSNMA_TIPS[p][1] for p in parts))
-                self.table.setItem(i, j, it)
+            tips = [p for p in values[7].split(" + ") if p in self.OSNMA_TIPS]
+            rows.append([(w, f"{bool(k['used'])}{dark}{tips if j == 7 else ''}",
+                          functools.partial(self._dress, j, bool(k["used"]),
+                                            tips if j == 7 else []))
+                         for j, w in enumerate(values)])
+        _fill_changed(self.table, rows)
 
         self.text.setText(_live_text(z))
         _draw_live(z, m.pos_tab.exact_position(), self.p_sky, self.p_cloud, self.p_radar,
                    self.radar_label)
+
+    def _dress(self, j: int, used: bool, tips: list, it) -> None:
+        """Look of a new cell of the channel table (tips: OSNMA/EGNOS/HAS column)."""
+        if j != 1:
+            it.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        if used:
+            it.setForeground(QtGui.QColor(_color("green")))
+        if tips:
+            it.setForeground(QtGui.QColor(_color(self.OSNMA_TIPS[tips[0]][0])))
+            it.setToolTip("\n".join(self.OSNMA_TIPS[p][1] for p in tips))
 
     def _show_guard(self, g):
         from .guard import LEVELS
@@ -3314,8 +3362,8 @@ class LiveTab(QtWidgets.QWidget):
         self.light.setText(f"<span style='color:{color}; font-size:16pt'>●</span> "
                            f"<b>Guard: {g['text']}</b>{before}")
         checks = g["checks"]
-        self.g_table.setRowCount(len(checks))
-        for i, p in enumerate(checks):
+        rows, dark = [], _dark()
+        for p in checks:
             if p["active"]:
                 finding = p["text"]
                 if p["max_level"] > p["level"]:
@@ -3326,14 +3374,20 @@ class LiveTab(QtWidgets.QWidget):
                           finding)
             else:
                 values = (p["name"], p["kind"], "–", "–", "not checkable yet")
-            for j, t in enumerate(values):
-                it = QtWidgets.QTableWidgetItem(t)
-                if p["active"] and j in (2, 3):
-                    lv = p["level"] if j == 2 else p["max_level"]
-                    _mark(it, ("ok", "partial", "error")[lv])
-                elif not p["active"]:
-                    it.setForeground(QtGui.QColor(_color("grey")))
-                self.g_table.setItem(i, j, it)
+            looks = ["grey"] * 5
+            if p["active"]:
+                looks = ["", "", *(("ok", "partial", "error")[lv]
+                                   for lv in (p["level"], p["max_level"])), ""]
+            rows.append([(t, f"{look}{dark}", functools.partial(self._dress_guard, look))
+                         for t, look in zip(values, looks)])
+        _fill_changed(self.g_table, rows)
+
+    @staticmethod
+    def _dress_guard(look: str, it) -> None:
+        if look == "grey":
+            it.setForeground(QtGui.QColor(_color("grey")))
+        elif look:
+            _mark(it, look)
 
 
 # ---------------------------------------------------------------- test signal dialog

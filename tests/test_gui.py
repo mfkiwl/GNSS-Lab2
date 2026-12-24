@@ -133,7 +133,7 @@ def test_gui_live_gps_and_galileo(app, tmp_path):
     lt.start()
     assert not lt.systems.isEnabled() and not lt.sbas_on.isEnabled()
     t = time.time()
-    while lt.worker is not None and time.time() - t < 120:
+    while lt.worker is not None and time.time() - t < 400:      # ends a hang only; 96 s when quiet
         app.processEvents()
         time.sleep(0.01)
     for _ in range(10):
@@ -958,3 +958,51 @@ def test_gui_exact_position_height_reference(app, tmp_path):
     w = MainWindow(settings)                                # remembered
     assert w.pos_tab.exact_position() == (50.5, 7.25, 120.0)
     w.close()
+
+
+def test_table_keeps_items_and_changes_only_text_and_look(app):
+    from gnsslab.gui import _fill_changed, _table
+    t, made = _table(["a", "b"]), []
+
+    def cell(text, style=""):
+        return text, style, lambda it: made.append(it.setToolTip(style))
+    _fill_changed(t, [[cell("1"), cell("x")], [cell("2"), cell("y")]])
+    assert len(made) == 4
+    kept = t.item(0, 0)
+    _fill_changed(t, [[cell("7"), cell("x")], [cell("2"), cell("y", "red")]])
+    assert t.item(0, 0) is kept and kept.text() == "7"        # text only
+    assert len(made) == 5 and t.item(1, 1).toolTip() == "red"  # new look: new item
+    _fill_changed(t, [[cell("7"), cell("x")]])
+    assert t.rowCount() == 1 and len(made) == 5
+    _fill_changed(t, [[cell("7"), cell("x")], [cell("3"), cell("z")]])
+    assert t.item(1, 1).text() == "z" and t.item(1, 1).toolTip() == ""
+
+
+def test_live_plots_drawn_again_only_with_a_new_position(app, monkeypatch):
+    from gnsslab import gui
+    drawn = []
+    monkeypatch.setattr(gui, "_sky", lambda p, sats: drawn.append("sky"))
+    monkeypatch.setattr(gui, "_radar", lambda *a, **k: drawn.append("radar"))
+    sky, cloud, radar = (gui._plot("") for _ in range(3))
+    label = gui.QtWidgets.QLabel()
+    z = {"solution": None, "summary": None, "points": [],
+         "channels": [dict(prn=5, az=10.0, el=40.0, used=False)]}
+
+    def draw(exact=None):
+        drawn.clear()
+        gui._draw_live(z, exact, sky, cloud, radar, label)
+        return list(drawn)
+    assert draw() == ["sky", "radar"]
+    assert draw() == []
+    z["channels"][0]["az"] = 10.2                              # not visible in the plot
+    assert draw() == []
+    z["channels"][0]["used"] = True                            # another colour
+    assert draw() == ["sky"]
+    lla = (52.0, 13.0, 50.0)
+    x = [float(v) for v in gui.po.lla_to_ecef(*lla)]
+    z["summary"] = {"ecef": x, "lat": lla[0], "lon": lla[1]}
+    z["points"] = [x + [1.0, 5.0]]
+    assert draw(lla) == ["radar"] and draw(lla) == []
+    z["points"].append(x + [2.0, 5.0])
+    assert draw(lla) == ["radar"]
+    assert draw((52.0, 13.0, 60.0)) == ["radar"]               # exact position changed

@@ -82,6 +82,21 @@ and the tracking together had used up the one core that Python gives a process
 ([stage 16](stage16_two_hackrfs.md)). Not yet tried at 20 MS/s; on Linux and
 Windows nothing changes.
 
+**The window costs little.** Python runs the threads of a process on one core at a time, so
+whatever the window needs is missing for the tracking. Twice per second a new state arrives;
+until 24 December 2026 it filled both tables with new cells and drew every plot again. Now
+only changed text is set, the sky view is drawn when a satellite has moved visibly, and
+cloud and radar when there is a new position. With two HackRFs (recordings of 21 December,
+4 + 7 channels, 90 to 120 s after the start):
+
+| Share of one core | before | now |
+|---|---|---|
+| tables and plots of tab 6 | 0.20 | 0.02 |
+| receiver | 0.50 | 0.48 |
+| whole process | 0.76 | 0.55 |
+
+Not yet confirmed in a live run.
+
 **Ring buffer.** It holds the last 3 s as complex samples with absolute
 numbering. If the processing cannot keep up, the source drops blocks
 instead of filling the memory. The gap is filled with zeros so that the time
