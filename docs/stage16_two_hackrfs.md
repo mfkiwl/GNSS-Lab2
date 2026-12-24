@@ -837,8 +837,12 @@ PDOP above 6 are left out.
   the gain is calculated, not measured side by side, and the first two minutes were still
   about 11 m too low.
 * **Found on the way:** two real-time replays of the same recording differed by about 4 m to the
-  east for more than two minutes. One had its first position 10 s earlier, with PDOP 22. A bad start
-  seems to act on for minutes; not yet examined.
+  east for more than two minutes. One had its first position 10 s earlier, with PDOP 22. The start
+  is not the reason: the filter was started at different epochs of the same recording
+  (deterministic replay), also with PDOP 22, and after 15 to 30 s all starts agree to 1 to 2 m.
+  Smoothing window, process noise and a noise that shrinks with the smoothing change the error
+  of the first minute by less than 1 m. Only this one recording was examined; why the two
+  real-time replays differ is open.
 
 ## Does the ionosphere explain the position error?
 
