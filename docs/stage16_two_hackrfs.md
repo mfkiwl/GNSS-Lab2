@@ -841,8 +841,25 @@ PDOP above 6 are left out.
   is not the reason: the filter was started at different epochs of the same recording
   (deterministic replay), also with PDOP 22, and after 15 to 30 s all starts agree to 1 to 2 m.
   Smoothing window, process noise and a noise that shrinks with the smoothing change the error
-  of the first minute by less than 1 m. Only this one recording was examined; why the two
-  real-time replays differ is open.
+  of the first minute by less than 1 m. Only this one recording was examined.
+* **Why two real-time replays differ:** most likely because the satellites do not join at the
+  same moment. How long a search takes depends on the load of the computer: in two further
+  replays the Galileo satellites were found after 16 s and after 61 s. (These two ran side by
+  side, which overloaded the computer from 126 s on; only the time before was used.) The effect
+  was calculated with the measurements of the deterministic replay, 20 runs in which the
+  L1/E1 satellites join at random between 50 and 80 s:
+
+  | Time in the recording | Largest difference between the runs, east / north / up |
+  |---|---|
+  | 90–120 s | 5.1 / 3.6 / 7.2 m |
+  | 120–150 s | 3.4 / 2.3 / 4.0 m |
+  | 180–210 s | 2.3 / 1.5 / 1.8 m |
+  | 240–300 s | 0.9 / 0.9 / 1.9 m |
+
+  A satellite missing for good can do more: without E02 up to 5 m east and 7 m up, without G18
+  on L2C up to 19 m east. The satellites of the first two replays were not stored, so
+  for them this is the likely explanation, not a proof. It is no fault of the filter; nothing was
+  changed.
 * **Filter or single epochs?** On that recording a least-squares solution of every epoch with
   smoothed ranges was up to 1.3 m better than the filter from 60 s on. The averaged
   GPS–Galileo bias is not the reason: taken from smoothed ranges it made most intervals
