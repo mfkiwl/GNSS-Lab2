@@ -39,9 +39,18 @@ falls behind and signal is lost (live on 23 December 2026: three times more than
 [stage 16](stage16_two_hackrfs.md)). With the HackRF the threads for reading, splitting
 and tracking therefore use the time-constraint class of macOS, which is meant for audio
 and measuring (`gnsslab/priority.py`); no special rights are needed. The helper threads
-of these processes get it as well: a helper that holds Python's interpreter lock and gets
-no core would stop the tracking. The window itself stays as it is, the satellite search
-stays in the background and takes longer while the computer is busy.
+and, while receiving, the thread of the window get it as well: whoever holds Python's
+interpreter lock and gets no core stops the tracking. Looking again after a data gap uses one
+FFT thread for the same reason. The satellite search stays in the background and takes
+longer while the computer is busy.
+
+**App Nap (macOS).** When the window is covered or another program is in front, macOS may
+put the whole program with its child processes to the lowest priority, after about 30 s in
+the tests. The time-constraint class is lost then, and tracking falls behind even on an
+otherwise idle computer. The receiver therefore reports its reception as a
+time-critical activity (`priority.Activity`) from start to stop. Two covered test windows side
+by side: without the report the class was gone after 31 s, with it it stayed for the whole
+minute. The computer may still go to sleep by itself when nobody uses it.
 
 The window with two pretended HackRFs (recordings of 21 December) and other programs
 computing for 25 s, half of them or more with the priority of a window:
@@ -50,15 +59,25 @@ computing for 25 s, half of them or more with the priority of a window:
 |---|---|---|
 | 10 | class “user interactive” (first attempt) | 7.3 / 7.5 s |
 | 10 | time constraint | 0 / 0 s |
-| 10 | time constraint, helpers too (as built) | 0 / 0 s |
+| 10 | time constraint, helpers too | 0 / 0 s |
 | 16 | time constraint | several seconds |
-| 16 | time constraint, helpers too (as built) | 2.4 / 2.3 s |
+| 16 | time constraint, helpers too | 2.4 / 2.3 s |
 
-Under the heavier load some signal is also lost before the receiver: `hackrf_transfer` is
-a program of its own and keeps the normal priority. Live with two HackRFs and ten
+The same with the window covered from the start and never in front:
+
+| Threads of other programs | Precedence | Dropped by the receiver, per HackRF |
+|---|---|---|
+| 16 | without the report against App Nap | 52.2 / 52.2 s, beginning before the load |
+| 16 | with it (as built) | 0 / 0 s |
+| 10 | with it (as built) | 0 / 0 s |
+| 2 | with it (as built) | 0 / 0 s |
+
+With 16 threads much signal is still lost before the receiver (19.7 s in the covered run,
+both HackRFs together) and the satellites are lost with it: `hackrf_transfer` is a program
+of its own and keeps the normal priority. With 10 and 2 threads nothing was lost there. Live with two HackRFs and ten
 threads: nothing dropped, 33 ms lost before the receiver. In a later live run beside a
-virtual machine and emulators 18.6 s were lost all the same, cause open
-([stage 16](stage16_two_hackrfs.md)). Not yet tried at 20 MS/s; on Linux and
+virtual machine and emulators 18.6 s were lost all the same, before App Nap was dealt with
+([stage 16](stage16_two_hackrfs.md)); a live run with the present state is still to come. Not yet tried at 20 MS/s; on Linux and
 Windows nothing changes.
 
 **Ring buffer.** It holds the last 3 s as complex samples with absolute

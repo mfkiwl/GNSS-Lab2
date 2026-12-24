@@ -101,7 +101,7 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
                     continue                              # blocks collects meanwhile
             if t >= next_info:
                 next_info = t + 0.5
-                priority.prefer_helpers(helpers)
+                priority.prefer_threads(helpers)
                 out.put(("info", dict(info), list(messages)[-5:]))
         stopped = ended()
         code = _wait(proc) if stopped else proc.wait(5)

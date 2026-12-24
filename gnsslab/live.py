@@ -45,6 +45,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from . import acquisition
 from . import almanac as alm_mod
 from . import satstatus
 from . import estimation as es
@@ -697,7 +698,7 @@ def split_worker(spec: tuple, out, stop, sent=None) -> None:
             if time.time() >= next_info:
                 next_info = time.time() + 1.0
                 if not src.blocking:
-                    priority.prefer_helpers(helpers)
+                    priority.prefer_threads(helpers)
                 out.put(("info", {"info": dict(src.info), "split_time": split_time,
                                   "filled": sp.filled, "inner_dropped": src.dropped,
                                   "reference_time": src.reference_time,
@@ -3679,8 +3680,13 @@ class LiveReceiver:
             interval: float = 1.0, duration: Optional[float] = None) -> dict:
         """Runs until stopped, end of source or `duration` seconds of signal. Returns the last state."""
         realtime, helpers = self._realtime(), set()
+        activity = priority.Activity()
         if realtime:
+            activity.begin()
             priority.prefer()
+            # looking again after a data gap happens in this thread: FFT threads would have
+            # normal priority, and the tracking would wait for them
+            fft_workers, acquisition.FFT_WORKERS = acquisition.FFT_WORKERS, 1
         stop = self._stop = stop or threading.Event()
         if self.partner is not None:
             self.partner._stop = stop
@@ -3692,7 +3698,7 @@ class LiveReceiver:
             while not stop.is_set():
                 n = self.step()
                 if realtime and time.time() >= next_help:
-                    priority.prefer_helpers(helpers)
+                    priority.prefer_threads(helpers)
                     next_help = time.time() + 1.0
                 if duration is not None and self.ring.end >= duration * self.fs:
                     break
@@ -3705,6 +3711,10 @@ class LiveReceiver:
                     time.sleep(0.005)
         finally:
             self._adsb_stop.set()
+            if realtime:
+                acquisition.FFT_WORKERS = fft_workers
+                priority.release(threading.main_thread().ident)
+                activity.end()
             self.source.stop()
             self.source.wait(5.0)
             if self.partner is not None:

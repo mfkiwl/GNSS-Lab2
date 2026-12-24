@@ -693,10 +693,13 @@ Ten minutes in the window, both HackRFs, no artificial load.
 * **Signal lost again:** 18.6 s from 480 to 570 s, while a virtual machine, three emulators and
   other programs ran. The time-constraint class did not prevent this. The horizontal
   error rose to 11.4 m (median), at most 42.5 m, and the longest time without a position was
-  4.8 s. Part of the loss came when only one or two other programs were computing, and the
-  window server had almost nothing to do at that time. The cause is therefore probably not only a lack of
-  cores; one possibility is that macOS slows down a window that is covered (App Nap). Not
-  examined yet.
+  4.8 s. The first part of the loss (480 to 500 s) came under light load and hit both
+  HackRFs at once.
+* **Probable cause: App Nap.** Afterwards, with pretended HackRFs, macOS put the program with
+  all its child processes to the lowest priority as soon as its window had been in the
+  background for a while, and the signal was lost in the same way. The receiver now prevents
+  this ([stage 5](stage5_live.md)). The priorities were not recorded during the live run, so
+  that it was the cause there too is not proven; a live run with the change is still to come.
 
 ## Does the ionosphere explain the position error?
 
