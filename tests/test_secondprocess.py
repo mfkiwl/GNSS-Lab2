@@ -1,0 +1,117 @@
+"""Stage 16: the receiver of the second HackRF in a process of its own."""
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from gnsslab import live, livedetail, twodev
+from gnsslab import position as po
+from gnsslab import secondprocess as sp
+from gnsslab.signalgen import generate_file
+
+
+def _params(**kw):
+    return live.LiveParams(fs=2e6, systems=("gps",), guard=False, label="B", **kw)
+
+
+def _until(rx, ready, limit_s):
+    end = time.time() + limit_s
+    while time.time() < end:
+        rx.step()
+        if ready():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+@pytest.fixture(scope="module")
+def recording(tmp_path_factory):
+    f = po.maidenhead_square("JO31jf")
+    sz, _ = po.scenario_from_orbits(f["lat"], f["lon"], 75.0, 300626.0, 40.0, fs=2e6,
+                                    max_sats=5, ppm=0.5, seed=4)
+    path = str(tmp_path_factory.mktemp("second") / "b.bin")
+    generate_file(path, sz, 40.0)
+    return path
+
+
+def test_cut_channel_measures_the_same():
+    n = 30000
+    k = po.Channel(5, {}, np.arange(n) * 4000.0, np.ones(n, bool), 700, 1234.0,
+                   np.full(n, 10.0), np.arange(n) * 0.01, np.full(n, 40.0))
+    c = sp._cut(k, 4e6)
+    assert len(c.sample) == len(c.cn0) == 10000
+    s = (n - 500.3) * 4000.0
+    assert c.t_sv(s) == pytest.approx(k.t_sv(s), abs=1e-9)
+    assert c.phase(s) == k.phase(s) and c.doppler(s, 4e6) == k.doppler(s, 4e6)
+    assert sp._cut(c, 4e6) is c
+
+
+def test_only_real_time_gets_a_process(recording):
+    fast = live.second_receiver(live.FileSource(recording, 2e6, speed=0), _params())
+    timed = live.second_receiver(live.FileSource(recording, 2e6, speed=1), _params())
+    assert isinstance(fast, live.LiveReceiver) and isinstance(timed, sp.RemoteReceiver)
+    assert timed.source.proc is None                    # nothing runs before start()
+
+
+def test_second_process_tracks_and_answers(recording):
+    """Real time: channels for the position when asked for, states and details for the
+    display, messages with their label; it ends when told to."""
+    lines = []
+    rx = live.second_receiver(live.FileSource(recording, 2e6, speed=1), _params(),
+                              message=lines.append)
+    rx.tie = twodev.LiveTie()
+    assert rx.detail_view("tracking")["channels"] == []
+    rx.source.start()
+    try:
+        assert _until(rx, lambda: len(rx.channels) >= 4, 35.0), lines
+        end = rx.ring.end
+        rx.expect(end + 1.5 * rx.fs)
+        assert _until(rx, lambda: rx.ring.end >= end + 1.5 * rx.fs, 10.0)
+        assert rx.ring.end < end + 3.0 * rx.fs
+        states = rx.channel_states(None)
+        assert [z["prn"] for z in states] == sorted(rx.channels)
+        assert all(z["az"] is None and not z["used"] for z in states)
+        sid = max(rx.channels)
+        for name in ("search", "tracking", "navigation"):
+            rx._details.clear()
+            assert _until(rx, lambda: rx.detail_view(name, sid) and name in rx._details, 5.0)
+        z = rx.detail_view("navigation", sid)
+        z["channels"][0]["sid"] += livedetail.DEVICE_B           # the caller marks its copy
+        assert rx.detail_view("navigation", sid)["channels"][0]["sid"] < livedetail.DEVICE_B
+        assert _until(rx, lambda: len(rx.relative_doppler()) >= 4, 6.0) and rx.load() > 0
+        assert any(" B: search done" in x for x in lines) and list(rx.messages) == lines
+        assert rx.source.dropped == 0
+    finally:
+        rx.source.stop()
+        rx.source.wait(10.0)
+    assert not rx.source.proc.is_alive() and rx.source.error is None and rx.source.finished
+
+
+def test_second_process_dies(recording):
+    """The first receiver learns of it and goes on alone."""
+    rx = live.second_receiver(live.FileSource(recording, 2e6, speed=1), _params())
+    rx.source.start()
+    assert _until(rx, lambda: rx.ring.end > 0, 10.0)
+    rx.source.proc.kill()
+    assert _until(rx, lambda: rx.source.error is not None, 5.0)
+    assert rx.source.finished and rx._collect_channels() == ([], [])
+    assert "stopped" in rx.messages[-1]
+    rx.expect(1.0)                                       # nobody there: no error
+    rx.source.wait(1.0)
+
+
+def test_messages_of_the_second_process():
+    src = live.FileSource.__new__(live.FileSource)
+    live.Source.__init__(src, 2e6)
+    src.path, src.speed, src.duration = "none", 1, None
+    rx = sp.RemoteReceiver(src, _params())
+    rx.tie = twodev.LiveTie()
+    rx._take(("suspend",))
+    assert rx.tie.suspended
+    # HAS (E6): what was applied is counted in the first process and stays
+    rx._take(("has", SimpleNamespace(used=0, rejected={}), 3, 1))
+    rx.has_corr.used, rx.has_corr.rejected = 7, {"old": 2}
+    rx._take(("has", SimpleNamespace(used=0, rejected={}), 4, 1))
+    assert rx.has_corr.used == 7 and rx.has_corr.rejected == {"old": 2}
+    assert len(rx.has_col.messages) == 4

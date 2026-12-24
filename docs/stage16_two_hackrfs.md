@@ -53,6 +53,23 @@ sample count and with it Δ: when the newest three values all leave the line by
 more than 30 m, the tie starts afresh from them. Until the tie is ready the first
 HackRF computes alone, as before.
 
+## Two processes
+
+In real time the receiver of the second HackRF runs in a process of its own
+(`gnsslab/secondprocess.py`), because Python gives the threads of one process only one core
+at a time. It is the ordinary receiver: it searches, tracks and decodes with its own reading
+and search processes. The first process keeps the first HackRF, the joint position, the guard
+and the window. In place of the second receiver it holds a stand-in that
+
+- asks for the measurements up to the sample of the next epoch and gets the last 10 s of
+  every ready satellite, about once per second,
+- receives messages, the state of the channels and the details for tabs 2 to 4,
+- learns of missing samples, so that the time tie is confirmed again before it is used.
+
+Both streams start only when the second process is ready. If it ends unexpectedly, the first
+receiver reports it and goes on alone; if the first one ends, the second one stops. A
+replay as fast as possible stays in one process, where both recordings advance in step.
+
 ## In the user interface
 
 Tab *Live*, third row: **Second HackRF** switches it on. Next to it: the band and
@@ -749,11 +766,31 @@ machine, compilers and tests of other programs, from about 390 s on nearly witho
   (shared caches and memory, lower clock) was not measured.
 * **What follows:** both HackRFs are tracked one after the other in the same thread. Moving
   only the window to another process would gain about 0.1 of a core, too little. Tracking each
-  HackRF in a process of its own would share the load between two cores. Not built yet. Until
-  then: no heavy work on the computer while receiving with two HackRFs.
+  HackRF in a process of its own shares the load between two cores. Built since then
+  ([below](#second-hackrf-in-its-own-process-24-december-2026)).
 * **Position before the loss (until 446 s):** 376 epochs with up to 11 satellites, first
   position after 70.8 s. Horizontal error 3.1 m (median), 95 % below 9.2 m, height 1.8 m too
   low. After 480 s only 19 positions.
+
+## Second HackRF in its own process (24 December 2026)
+
+Checked with the recordings of 21 December, played back by a stand-in for `hackrf_transfer`
+in real time, the window covered; for 25 s other programs kept nearly all ten cores busy.
+
+| | main process | process of the second HackRF | dropped by the receiver |
+|---|---|---|---|
+| without load | 0.40 of a core (0.55 with one process) | 0.25 | 0 / 0 s |
+| 8 threads that fill caches and memory | 0.52 | 0.28 | 0 / 0 s |
+| 26 threads (10 of them memory) | – (satellites lost, see below) | – | 0 / 0 s |
+
+* **8 threads:** nothing was missing before the receiver either, no satellite was lost to a gap.
+* **26 threads:** `hackrf_transfer` itself no longer got a core in time. Between 1.1 and 1.6 s
+  were reported missing before the receiver, in many pieces, and nearly all satellites were
+  lost. It runs at normal priority, and another process cannot raise it. This limit remains.
+* **Position:** 240 s in real time, first position after 62.8 s, then one every second without
+  a break (177). Horizontal error 2.0 m (median), 95 % below 6.2 m, height 0.3 m too low.
+
+Not yet confirmed with the two HackRFs themselves.
 
 ## Does the ionosphere explain the position error?
 

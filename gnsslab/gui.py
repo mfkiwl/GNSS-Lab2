@@ -2953,7 +2953,7 @@ class LiveTab(QtWidgets.QWidget):
             guard_params=dataclasses.replace(lp.guard_params),
             estimator=dataclasses.replace(lp.estimator),
             track=dataclasses.replace(lp.track))
-        return live.LiveReceiver(src, lpb), first
+        return live.second_receiver(src, lpb), first
 
     def _wide_toggled(self, on: bool) -> None:
         """Wideband mode: show the real sample rate and centre (20 MS/s between L1
@@ -3273,10 +3273,15 @@ class LiveTab(QtWidgets.QWidget):
         if z["level_dbfs"] is not None:
             parts.append(f"level {z['level_dbfs']:.1f} dBFS")
         if z["load"] is not None:
-            parts.append(f"compute load {100 * z['load']:.0f} % of one core")
+            b = (z.get("second") or {}).get("load")
+            parts.append(f"compute load {100 * z['load']:.0f} % of one core"
+                         + (f", second HackRF {100 * b:.0f} %" if b is not None else ""))
         if z["dropped_s"] or z["gaps_s"]:
             red = _color("red")
             parts.append(f"<span style='color:{red}'>dropped {z['dropped_s']:.1f} s</span>")
+        if (z.get("second") or {}).get("dropped_s"):
+            parts.append(f"<span style='color:{_color('red')}'>second HackRF: dropped "
+                         f"{z['second']['dropped_s']:.1f} s</span>")
         if z.get("data_gaps"):
             gl = z["data_gaps"]
             times = ", ".join(f"{g['t']:.0f} s" for g in gl)

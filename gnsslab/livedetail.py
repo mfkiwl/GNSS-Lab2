@@ -34,6 +34,21 @@ def collect(rx, views, sid: Optional[int] = None) -> dict:
             for v in views}
 
 
+def of_one(rx, name: str, sid: Optional[int] = None) -> dict:
+    """The view "search", "tracking" or "navigation" of one receiver alone."""
+    if name == "search":
+        return _search(rx)
+    return {"tracking": _tracking, "navigation": _navigation}[name](rx, sid)
+
+
+def empty(name: str, systems) -> dict:
+    """The same without any data yet (second HackRF: still on its way)."""
+    if name == "search":
+        return {"rows": [], "log": [], "systems": list(systems), "running": None,
+                "running_s": None, "next_s": 0.0, "threshold": 0.0, "tracked": 0}
+    return {"channels": [], "sid": None, "track": None, "now": 0.0}
+
+
 def _both(rx, sid: Optional[int], view) -> dict:
     """view(receiver, sid) of this receiver and of the second HackRF (stage 16) in
     one: the channels of the second one follow, marked (B). The chosen satellite is
@@ -42,7 +57,7 @@ def _both(rx, sid: Optional[int], view) -> dict:
     a = view(rx, None if of_b else sid)
     if rx.partner is None:
         return a
-    b = view(rx.partner, sid - DEVICE_B if of_b else None)
+    b = rx.partner.detail_view(view.__name__[1:], sid - DEVICE_B if of_b else None)
     for c in b["channels"]:
         c["sid"] += DEVICE_B
         c["name"] += " (B)"
@@ -80,7 +95,7 @@ def search(rx) -> dict:
     a = _search(rx)
     if rx.partner is None:
         return dict(a, devices=[a])
-    b = _search(rx.partner)
+    b = rx.partner.detail_view("search")
     for r in b["rows"]:
         r.update(sid=r["sid"] + DEVICE_B, name=r["name"] + " (B)", device=1)
     log = [dict(x, device=1) for x in b["log"]]

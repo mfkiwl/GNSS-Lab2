@@ -335,6 +335,7 @@ def test_live_epochs_when_the_second_stream_arrives_late(lag_s):
             self.channels = {}
             self.partner = SimpleNamespace(
                 ring=SimpleNamespace(end=0), fs=fs, channels={}, source=self.source,
+                expect=lambda sample: None, relative_doppler=dict,
                 _collect_channels=lambda: ([chan(2, self.partner.ring.end)], []))
 
         def _share_time(self):
@@ -450,8 +451,9 @@ def test_crystal_difference_from_common_satellites():
     rx = live.LiveReceiver.__new__(live.LiveReceiver)
     rx.channels = {k: channel("l2c", p, (d - 0.336e-6) * f2) for k, (p, d) in enumerate(dop.items())}
     rx.channels[9] = channel("l2c", 9, 500.0)
-    rx.partner = SimpleNamespace(channels={k: channel("gps", p, (d - 0.100e-6) * F_L1)
-                                           for k, (p, d) in enumerate(dop.items())})
+    rx.partner = live.LiveReceiver.__new__(live.LiveReceiver)
+    rx.partner.channels = {k: channel("gps", p, (d - 0.100e-6) * F_L1)
+                           for k, (p, d) in enumerate(dop.items())}
     rx.partner.channels[8] = channel("galileo", 9, -900.0)
     assert rx._crystal_difference() == pytest.approx(-0.236e-6, abs=1e-12)
     for c in rx.partner.channels.values():

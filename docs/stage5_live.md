@@ -97,7 +97,8 @@ cloud and radar when there is a new position. With two HackRFs (recordings of 21
 
 Confirmed in a live run: 0.08 to 0.13 for the window instead of 0.28 to 0.33. Beside heavy
 work of other programs signal is lost all the same, because the tracking itself then takes
-longer ([stage 16](stage16_two_hackrfs.md)).
+longer. The second HackRF has therefore been given a process of its own
+([stage 16](stage16_two_hackrfs.md)).
 
 **Ring buffer.** It holds the last 3 s as complex samples with absolute
 numbering. If the processing cannot keep up, the source drops blocks

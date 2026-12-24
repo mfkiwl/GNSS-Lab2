@@ -645,9 +645,9 @@ def _source_spec(src: Source) -> tuple:
     raise TypeError(f"no process recipe for {type(src).__name__}")
 
 
-def _build_source(spec: tuple) -> Source:
+def _build_source(spec: tuple, process: bool = False) -> Source:
     if spec[0] == "hackrf":
-        return HackRFSource(spec[1], capture=spec[2], program=spec[3], process=False)
+        return HackRFSource(spec[1], capture=spec[2], program=spec[3], process=process)
     _, path, fs, fmt, speed, duration, ref = spec
     return FileSource(path, fs, fmt, speed=speed, duration=duration, reference_time=ref)
 
@@ -980,7 +980,7 @@ class EphemerisCache:
             return
         try:
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-            tmp = self.path + ".tmp"
+            tmp = f"{self.path}.{os.getpid()}.tmp"      # the second HackRF's process writes too
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump({"ephemerides": {str(p): e for p, e in self.ephemerides.items()},
                            "almanacs": {str(p): a for p, a in self.almanacs.items()},
@@ -1259,6 +1259,28 @@ class LiveChannel:
 def _clock_text(second_of_week: float) -> str:
     t = second_of_week % 86400
     return f"{int(t // 3600):02d}:{int(t % 3600 // 60):02d}:{int(t % 60):02d}"
+
+
+def seen_from(z: dict, eph: Optional[dict], last: Optional[po.Solution]) -> dict:
+    """A channel's state with what the last position says about its satellite."""
+    prn = z["prn"]
+    az_el = last.az_el.get(prn) if last else None
+    if az_el is None and eph is not None and last is not None:
+        az_el = po.azimuth_elevation(last.ecef, po.satellite_position(eph, last.t_gps))
+    return dict(z, az=az_el[0] if az_el else None, el=az_el[1] if az_el else None,
+                used=bool(last and prn in last.sats),
+                residual=last.residuals.get(prn) if last else None)
+
+
+def second_receiver(source: Source, par: LiveParams,
+                    message: Optional[Callable[[str], None]] = None):
+    """Stage 16: the receiver of the second HackRF. In real time it gets a process of its
+    own (secondprocess); a replay as fast as possible stays in this one, where both
+    recordings advance in step."""
+    if not source.blocking and isinstance(source, (HackRFSource, FileSource)):
+        from .secondprocess import RemoteReceiver
+        return RemoteReceiver(source, par, message)
+    return LiveReceiver(source, par, message)
 
 
 class LiveReceiver:
@@ -2042,20 +2064,22 @@ class LiveReceiver:
         """Rate of the tie between the two HackRFs from the Dopplers (mean of 1 s) of the
         satellites that both track, on any band: the satellite's own Doppler cancels,
         the difference of the crystals stays (some 0.001 ppm). None without a common one."""
-        def relative(rx: "LiveReceiver") -> Dict[int, float]:
-            out = {}
-            for lc in rx.channels.values():
-                tr = lc.tracker
-                n = tr.k - tr.k0
-                if lc.system == "glonass" or n < 3 * lc.periods_per_s:
-                    continue                                          # still pulling in
-                f = float(np.mean(tr.data["f_carrier"][n - lc.periods_per_s:n]))
-                orbit = po.sat_id(ORBIT_SYSTEM.get(lc.system, lc.system), tr.prn)
-                out[orbit] = f / CARRIER.get(lc.system, F_L1)
-            return out
-        a, b = relative(self), relative(self.partner)
+        a, b = self.relative_doppler(), self.partner.relative_doppler()
         both = [a[k] - b[k] for k in a if k in b]
         return float(np.median(both)) if both else None
+
+    def relative_doppler(self) -> Dict[int, float]:
+        """Doppler / carrier frequency of every tracked satellite (mean of 1 s)."""
+        out = {}
+        for lc in self.channels.values():
+            tr = lc.tracker
+            n = tr.k - tr.k0
+            if lc.system == "glonass" or n < 3 * lc.periods_per_s:
+                continue                                          # still pulling in
+            f = float(np.mean(tr.data["f_carrier"][n - lc.periods_per_s:n]))
+            orbit = po.sat_id(ORBIT_SYSTEM.get(lc.system, lc.system), tr.prn)
+            out[orbit] = f / CARRIER.get(lc.system, F_L1)
+        return out
 
     def _search_offset(self, system: str) -> tuple:
         """Known receiver frequency offset for the next search:
@@ -3115,6 +3139,9 @@ class LiveReceiver:
         self.next_pos = (self.next_pos if end_b is not None and join
                          and self.ring.end - self.next_pos < self.PARTNER_WAIT_S * self.fs
                          else self.ring.end) + step
+        if self.partner is not None:
+            t = self.next_pos / self.fs
+            self.partner.expect((t + self.tie.expected(t)) * self.partner.fs)
         self._share_time()
         chans, without = self._collect_channels()
         if join:
@@ -3123,6 +3150,10 @@ class LiveReceiver:
 
     #: the position waits this long for the signal of the second HackRF [s]
     PARTNER_WAIT_S = 3.0
+
+    def expect(self, sample: float) -> None:
+        """The next epoch needs this receiver's channels up to this sample: nothing to
+        do here, they are collected when needed (secondprocess has to ask for them)."""
 
     def _partner_end(self) -> Optional[float]:
         """Newest sample of the second HackRF in the samples of this one (None
@@ -3334,10 +3365,7 @@ class LiveReceiver:
                 else "ephemeris"
         else:
             state = "PLL, searching preamble"
-        az_el = last.az_el.get(lc.prn) if last else None
-        if az_el is None and lc.eph is not None and last is not None:
-            az_el = po.azimuth_elevation(last.ecef, po.satellite_position(lc.eph, last.t_gps))
-        return {
+        return seen_from({
             "prn": lc.prn, "name": po.sat_label(lc.prn), "system": v.SYSTEM, "state": state,
             "cn0": float(cn0[-1]) if cn0.size else None,
             "doppler": float(d["f_carrier"][n - 1]) if n else None,
@@ -3346,15 +3374,19 @@ class LiveReceiver:
             (len(lc.frames) if lc.beidou else len(lc.d1) if lc.d1msg else
              len(lc.l5msgs) if lc.l5band else len(lc.subframes)),
             "ephemeris": lc.eph_source if lc.eph is not None else "",
-            "az": az_el[0] if az_el else None, "el": az_el[1] if az_el else None,
-            "used": bool(last and lc.prn in last.sats),
-            "residual": last.residuals.get(lc.prn) if last else None,
             "since_s": (self.ring.end - lc.begin) / self.fs,
             "osnma": _joined(self.osnma.label(lc.prn - po.GAL_ID)
                              if lc.galileo and self.osnma is not None else
                              self._d2_label(lc) if lc.b1i else self._sbas_label(lc),
                              self._has_label(lc)),
-        }
+        }, lc.eph, last)
+
+    def channel_states(self, last: Optional[po.Solution]) -> List[dict]:
+        return [self._channel_state(lc, last) for _, lc in sorted(self.channels.items())]
+
+    def detail_view(self, name: str, sid: Optional[int] = None) -> dict:
+        """One view of livedetail for this receiver alone."""
+        return livedetail.of_one(self, name, sid)
 
     def _has_state(self) -> Optional[dict]:
         """Stage 17: HAS of the E6 receiver (this one or the partner) for the display."""
@@ -3406,11 +3438,12 @@ class LiveReceiver:
             "backlog_s": self.source.backlog / self.fs,
             "load": self.load(),
             "search_running": self._search is not None,
-            "channels": [self._channel_state(lc, last)
-                         for _, lc in sorted(self.channels.items())]
-            + ([dict(self.partner._channel_state(lc, last), device=1)
-                for _, lc in sorted(self.partner.channels.items())]
+            "channels": self.channel_states(last)
+            + ([dict(z, device=1) for z in self.partner.channel_states(last)]
                if self.partner is not None else []),
+            "second": None if self.partner is None else
+            {"dropped_s": self.partner.source.dropped / self.partner.fs,
+             "load": self.partner.load()},
             "tie": None if self.tie is None or self.tie.tie is None else
             dict(text=self.tie.tie.text(), ready=self.tie.usable,
                  delta0_ms=self.tie.tie.delta0_s * 1e3, rate_ppm=self.tie.tie.rate_ppm,

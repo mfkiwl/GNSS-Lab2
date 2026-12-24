@@ -2076,8 +2076,7 @@ def _second_receiver(args, lp, cache):
         guard_params=dataclasses.replace(lp.guard_params),
         estimator=dataclasses.replace(lp.estimator),
         track=dataclasses.replace(lp.track))
-    rx_b = live.LiveReceiver(src, lpb, message=lambda t: print("  " + t))
-    return rx_b
+    return live.second_receiver(src, lpb, message=lambda t: print("  " + t))
 
 
 def cmd_live(args):
@@ -2204,6 +2203,10 @@ def cmd_live(args):
     print(f"\nRun time {z['runtime_s']:.1f} s, compute load "
           f"{100 * rx.compute_time / max(z['runtime_s'], 1e-9):.0f} % of one core, "
           f"dropped {z['dropped_s']:.1f} s")
+    if z.get("second"):
+        print(f"Second HackRF: compute load "
+              f"{100 * rx.partner.compute_time / max(z['runtime_s'], 1e-9):.0f} % of one core, "
+              f"dropped {z['second']['dropped_s']:.1f} s")
     over = (getattr(source, "info", None) or {}).get("overflows")
     if over:
         longest = source.info.get("longest_bytes")
