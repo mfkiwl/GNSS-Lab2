@@ -790,7 +790,19 @@ in real time, the window covered; for 25 s other programs kept nearly all ten co
 * **Position:** 240 s in real time, first position after 62.8 s, then one every second without
   a break (177). Horizontal error 2.0 m (median), 95 % below 6.2 m, height 0.3 m too low.
 
-Not yet confirmed with the two HackRFs themselves.
+## Live run with two processes (24 December 2026, 22:23)
+
+Ten minutes, both HackRFs, window covered from 25 s on, same setup as at 21:02.
+
+* **Nothing lost:** neither the receiver nor the way to it lost samples on either HackRF. First
+  position after 36.8 s, then 569 without a break, one per second, with up to 13 satellites.
+* **Computing time:** main process 0.34 to 0.41 of a core over the whole run, 0.09 of it for
+  the window; process of the second HackRF 0.36 on average.
+* **Not a test under heavy load:** other programs used only about 1.5 cores, against 5.7
+  during the losses at 21:02. That the reserve is enough then has been shown only
+  with the recordings.
+* **Position:** horizontal error 4.8 m (median) until 480 s and 4.4 m afterwards. The height was
+  7.3 m too low, afterwards 10.3 m; the cause of this is still open.
 
 ## Does the ionosphere explain the position error?
 
