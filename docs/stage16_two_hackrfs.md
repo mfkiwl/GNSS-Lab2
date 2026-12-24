@@ -843,6 +843,21 @@ PDOP above 6 are left out.
   Smoothing window, process noise and a noise that shrinks with the smoothing change the error
   of the first minute by less than 1 m. Only this one recording was examined; why the two
   real-time replays differ is open.
+* **Filter or single epochs?** On that recording a least-squares solution of every epoch with
+  smoothed ranges was up to 1.3 m better than the filter from 60 s on. The averaged
+  GPS–Galileo bias is not the reason: taken from smoothed ranges it made most intervals
+  worse. The weighting by C/N0 is: with equal weights the filter was about as good. Two
+  recordings on L1 with the old antenna do not confirm it. 3D error (RMS over several
+  starts), 60–90 / 90–120 / 120–180 s after the start:
+
+  | Recording | Filter, weighted by C/N0 | Filter, equal weights | Single epochs |
+  |---|---|---|---|
+  | 21 December, L2C and L1/E1 | 7.6 / 6.4 / 7.1 m | 6.7 / 5.4 / 5.9 m | 6.3 / 5.6 / 6.4 m |
+  | 14 December, L1/E1 | 11.6 / 6.1 / 7.1 m | 12.0 / 8.9 / 8.6 m | 10.8 / 11.4 / 8.0 m |
+  | 11 December, L1/E1 | 32.5 / 34.2 / 48.1 m | 31.2 / 32.8 / 46.6 m | 28.4 / 34.3 / 46.0 m |
+
+  No variant is better everywhere, so the weighting stays as it is. The recording of
+  11 December is far off with every method (6 satellites) and says little about it.
 
 ## Does the ionosphere explain the position error?
 
