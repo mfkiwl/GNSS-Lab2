@@ -677,7 +677,26 @@ offset, every epoch by itself, shows what the offset costs (3D, median):
 A second fault showed up on the way: live, the C/N0 of the newest block is often not
 computed yet (with Galileo, by the length of its blocks, at about every third epoch). The satellite then counted like
 a strong one (45 dB-Hz). Now the last value counts. This concerns every live run, also with one
-HackRF; how much it changes there was not measured. Neither change has been live yet.
+HackRF; how much it changes there was not measured.
+
+## Live run with the weighted offset (24 December 2026, 14:33)
+
+Ten minutes in the window, both HackRFs, no artificial load.
+
+* **Position until 480 s, undisturbed:** 420 epochs with up to 15 satellites, first position
+  after 59.8 s. Horizontal error 2.9 m (median), 95 % below 9.0 m, height 5.1 m too low.
+  It is the smallest median of the live runs with two HackRFs so far. The satellites
+  differ from run to run, so this alone does not prove the change.
+* **The offset fits now:** a refit of the residuals with a free offset moves it by 0–4 m until
+  480 s (3–12 m in the run of 0:48) and does not improve the position any more. What is left of
+  the height error therefore has another cause.
+* **Signal lost again:** 18.6 s from 480 to 570 s, while a virtual machine, three emulators and
+  other programs ran. The time-constraint class did not prevent this. The horizontal
+  error rose to 11.4 m (median), at most 42.5 m, and the longest time without a position was
+  4.8 s. Part of the loss came when only one or two other programs were computing, and the
+  window server had almost nothing to do at that time. The cause is therefore probably not only a lack of
+  cores; one possibility is that macOS slows down a window that is covered (App Nap). Not
+  examined yet.
 
 ## Does the ionosphere explain the position error?
 

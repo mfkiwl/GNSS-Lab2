@@ -56,7 +56,8 @@ computing for 25 s, half of them or more with the priority of a window:
 
 Under the heavier load some signal is also lost before the receiver: `hackrf_transfer` is
 a program of its own and keeps the normal priority. Live with two HackRFs and ten
-threads: nothing dropped, 33 ms lost before the receiver
+threads: nothing dropped, 33 ms lost before the receiver. In a later live run beside a
+virtual machine and emulators 18.6 s were lost all the same, cause open
 ([stage 16](stage16_two_hackrfs.md)). Not yet tried at 20 MS/s; on Linux and
 Windows nothing changes.
 
