@@ -50,6 +50,7 @@ from .constants import C
 MIN_SATS = 5
 #: spread of the epoch values about the tie [m] up to which it is trusted
 SPREAD_OK_M = 30.0
+POINT_NOISE_M = 10.0            # an epoch value of the tie, weak geometry included
 #: window of the tie [s]. A crystal that is still warming up changes its rate:
 #: the second HackRF of 21 December 2026 went from −0.162 to −0.223 ppm within
 #: 90 min, and a line over 300 s then lagged by up to about 30 m. Over 60 s the
@@ -134,6 +135,7 @@ def tie_epoch(chans_a: Sequence[po.Channel], chans_b: Sequence[po.Channel],
         if not ma or not mb:
             return None
         est = [e for e, u in zip(po.ISB_SYSTEMS, po._estimate_isb(meas, corr)) if u]
+        est = po._with_device(meas, est, [p for p, _ in mb])
         if len(meas) < MIN_SATS + len(est):
             return None
         t_rx = max(t for _, t in meas) + 0.070
@@ -150,13 +152,20 @@ def tie_epoch(chans_a: Sequence[po.Channel], chans_b: Sequence[po.Channel],
 
 
 def fit(points: Sequence[Tuple[float, float]], sync: bool = False,
-        max_dev_m: float = 30.0, rate: Optional[float] = None) -> Optional[Tie]:
+        max_dev_m: float = 30.0, rate: Optional[float] = None,
+        rate_sigma_mps: float = 0.0) -> Optional[Tie]:
     """Straight line (sync: constant) through (t_A, Δ) values, robust against
     single bad epochs: points further than max_dev_m from a first fit are dropped.
-    rate: slope already known (few points say little about it)."""
+    rate: slope already known (few points say little about it), to rate_sigma_mps · 1/c: the
+    longer the points reach, the more they correct it."""
     def line(t: np.ndarray, d: np.ndarray) -> Tuple[float, float]:
         if rate is not None and not sync:
-            return rate, float(np.median(d - rate * t))
+            a = rate
+            if rate_sigma_mps > 0 and len(t) >= 3:
+                s = t - t.mean()
+                sxx = float(s @ s)
+                a += float(s @ (d - rate * t)) / (sxx + (POINT_NOISE_M / rate_sigma_mps) ** 2)
+            return a, float(np.median(d - a * t))
         if sync or len(t) < 3 or np.ptp(t) < 2.0:
             return 0.0, float(np.median(d))
         a, d0 = np.polyfit(t, d, 1)
@@ -286,12 +295,16 @@ class LiveTie:
     The slope (crystal difference) follows from a few noisy values only badly and
     then runs away within seconds. Until the values span RATE_SPAN_S it is taken
     from the Dopplers of satellites that both receive (rate given to update()), or
-    from a stretch at least that long before a gap.
+    from a stretch at least that long before a gap. The Dopplers contain what the two
+    synthesizers are off (0.010 ppm = 3 m/s, live 27 Dec 2026: beyond 30 m and tied afresh
+    29 times in ten minutes): the values correct this from the start, a long stretch
+    tells it exactly.
 
     suspend(): a receiver noticed samples missing. The tie is not used until an
     epoch confirms it or it has started afresh."""
 
     RATE_SPAN_S = 20.0
+    DOPPLER_RATE_SIGMA_MPS = 3.0
 
     def __init__(self, sync: bool = False, guess_s: float = 0.0, window_s: float = WINDOW_S,
                  min_points: int = 5, jump_points: int = 3):
@@ -303,6 +316,7 @@ class LiveTie:
         self.tie: Optional[Tie] = None
         self.restarts = 0
         self._rate: Optional[float] = None                   # slope of a long stretch
+        self._rate_off: Optional[float] = None               # … minus that of the Dopplers
         self.last_note: Optional[str] = None
 
     @property
@@ -355,10 +369,16 @@ class LiveTie:
         self.points = [p for p in self.points if p[0] >= t_a - self.window_s]
         span = self.points[-1][0] - self.points[0][0]
         long = span >= self.RATE_SPAN_S
-        self.tie = fit(self.points, self.sync,
-                       rate=None if long else rate if rate is not None else self._rate)
+        known_rate, sigma = self._rate, 0.0
+        if rate is not None:
+            known_rate = rate + (self._rate_off or 0.0)
+            sigma = self.DOPPLER_RATE_SIGMA_MPS if self._rate_off is None else 0.0
+        self.tie = fit(self.points, self.sync, rate=None if long else known_rate,
+                       rate_sigma_mps=sigma)
         if self.ready and long:
             self._rate = self.tie.rate
+            if rate is not None:
+                self._rate_off = self.tie.rate - rate
         if note is None and self.ready and not was:
             note = self.tie.text()
         if note is None and was and not self.ready and self.tie is not None:

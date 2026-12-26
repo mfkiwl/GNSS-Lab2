@@ -953,6 +953,29 @@ def _estimate_isb(meas: List[Tuple[int, float]], corr: Corrections) -> Tuple[boo
     return tuple(use[e] for e in ISB_SYSTEMS)
 
 
+def _with_device(meas: List[Tuple[int, float]], est: Sequence[str],
+                 device: Sequence[int]) -> List[str]:
+    """The biases of `est` that can be told apart from the clock offset of a second HackRF.
+
+    If the two devices have no signal without a bias in common – E5a and B2a on one, GPS,
+    E1 and B1C on the other – one bias is part of that offset. Estimated all the same it
+    made the offset arbitrary, and the tie was lost after six seconds (live 26 Dec 2026)."""
+    dev, est = set(device), list(est)
+    rows = sorted({(system_of(p), p in dev) for p, _ in meas})
+
+    def rank(names):
+        return np.linalg.matrix_rank(np.array(
+            [[1.0, float(d)] + [float(sy == e) for e in names] for sy, d in rows]))
+    for e in ("e5a", "e5b", "b2a", "b2b", "b3i", "g2", "b1i", "gps_if", "glonass", "beidou",
+              "galileo"):
+        if rank(est) == 2 + len(est):
+            break
+        rest = [x for x in est if x != e]
+        if len(rest) < len(est) and rank(rest) == rank(est):
+            est = rest
+    return est
+
+
 def _dop(h: np.ndarray, x: np.ndarray) -> Dict[str, float]:
     try:
         q = np.linalg.inv(h.T @ h)
@@ -986,8 +1009,9 @@ def solve(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
         est = [e for e, u in zip(ISB_SYSTEMS, _estimate_isb(meas, corr)) if u]
         need = 4 + len(est)
         dev = [p for p, _ in meas if p in set(device)]
-        if len(dev) >= 2 and len(meas) - len(dev) >= 1 and len(meas) >= need + 2:
-            need += 1
+        apart = _with_device(meas, est, dev) if dev else est
+        if len(dev) >= 2 and len(meas) - len(dev) >= 1 and len(meas) >= 4 + len(apart) + 2:
+            est, need = apart, 4 + len(apart) + 1
         else:
             dev = []
         if len(meas) < need:

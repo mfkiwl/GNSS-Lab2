@@ -536,3 +536,57 @@ def test_galileo_and_beidou_on_two_bands(scene, upper, lower, text):
         g._band_pairs(t, sol, ch)
     assert g.p["band_pair"].level == 2
     assert text % (24, 24) in g.p["band_pair"].text
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_tie_without_a_common_signal(scene, swapped):
+    """E5a and B2a on one HackRF, GPS, E1 and B1C on the other (live 26 Dec 2026): the biases of
+    all signals and the offset of the clocks are one unknown too many. The tie and the position
+    hold all the same; the constant delay of a signal goes into bias or offset."""
+    rx, prns = scene
+    fs, delay = 4e6, {"e5a": 6.0, "b2a": -9.0, "e1": 4.0, "b1c": 8.0}
+    two = [_other_channel(k, p, rx, delay_m=delay[k]) for k in ("e5a", "b2a") for p in (21, 24, 27, 30)]
+    l1 = [_channel(p, rx, 0.0, 0.0, fs) for p in prns[:5]] + \
+        [_other_channel(k, p, rx, delay_m=delay[k]) for k in ("e1", "b1c") for p in (21, 24, 27, 30)]
+    a, b = (l1, two) if swapped else (two, l1)
+    assert po._with_device([(k.prn, 0.0) for k in a + b], ["galileo", "beidou", "e5a", "b2a"],
+                           [k.prn for k in b]) == ["galileo", "beidou", "b2a"]
+    tie = twodev.LiveTie(guess_s=2e-6)
+    for t in range(5, 45):
+        tie.update(a, b, t * fs, fs, fs, rate=0.0)
+        assert t < 10 or tie.usable, t
+    assert abs(tie.expected(40.0)) * C < 30.0 and tie.restarts == 0
+    est = _joint(a, b, tie.tie, fs)
+    assert max(np.linalg.norm(x.ecef - rx) for x in est) < 15.0
+
+
+def test_biases_kept_with_a_common_signal():
+    """L2C on one, GPS and Galileo on the other: nothing to give up."""
+    meas = [(po.L2C_ID + 1, 0.0), (po.L2C_ID + 2, 0.0), (5, 0.0), (7, 0.0), (po.GAL_ID + 1, 0.0)]
+    assert po._with_device(meas, ["galileo"], [5, 7, po.GAL_ID + 1]) == ["galileo"]
+
+
+def _joint(a, b, tie, fs):
+    ch = twodev.joint_channels(a, b, tie, fs, fs)
+    sols = po.positions(ch, fs, 2.0)
+    assert len(sols) > 10
+    return [s for s in sols if 6.0 < s.sample / fs < 40.0]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_live_tie_with_a_rate_that_is_off(monkeypatch, seed):
+    """The Doppler rate is off by the synthesizers (3 m/s, live 27 Dec 2026): the tie still
+    stays from the start, and after a gap it is right at once."""
+    rate, off = -0.258e-6, -0.010e-6
+    noise = np.random.default_rng(seed).normal(0, 5.0 / C, 200)
+    now = {}
+    monkeypatch.setattr(twodev, "tie_epoch", lambda a, b, s, *_: (
+        1e-5 + rate * s + noise[int(s)] + (300.0 / C if s >= 100 else 0.0), 3.0))
+    tie = twodev.LiveTie()
+    for t in list(range(60)) + list(range(100, 160)):
+        if t == 100:
+            tie.suspend()
+        tie.update([], [], float(t), 1.0, 1.0, rate=rate + off)
+        now[t] = tie.usable
+    assert tie.restarts == 1 and tie._rate_off == pytest.approx(-off, abs=1.5e-9)
+    assert all(now[t] for t in now if 5 <= t < 100 or t >= 105), [t for t in now if not now[t]]

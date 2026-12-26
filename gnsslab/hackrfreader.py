@@ -118,7 +118,9 @@ class _Library:
 
 def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
                 max_wait: int, library=None, par=None) -> None:
-    """Runs in its own process. sent: bytes up to the last block handed over;
+    """Runs in its own process. sent: bytes up to the last block received and
+    kept (those still waiting here count: live 26 Dec 2026, 12 s behind under full load, 6 s
+    of waiting signal were reported as lost);
     max_wait: blocks kept in memory while the receiver does not take any;
     library: path of libhackrf to read with (settings: par) instead of `command`."""
     from . import priority
@@ -150,6 +152,8 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
         def emit(start: int, raw: bytes, arrived: float) -> None:
             if not raw or blocks.qsize() < max_wait:      # else lost; start shows it
                 blocks.put((start, raw, arrived))
+                if raw:
+                    sent.value = start + len(raw)
         device = _Library(library, par, n_bytes, emit, info, messages) if library else \
             _Program(command, n_bytes, emit, info, messages)
         device.start()
@@ -174,7 +178,6 @@ def read_worker(command: list, n_bytes: int, capture, out, stop, sent,
             while not ended():
                 try:
                     out.put(("data", start, raw, t), timeout=0.2)
-                    sent.value = start + len(raw)
                     break
                 except queue.Full:
                     continue                              # blocks collects meanwhile

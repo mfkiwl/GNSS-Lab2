@@ -555,6 +555,7 @@ class Estimator:
         position with it (live run 24 Dec 2026: 11 m too low)."""
         meas = [(p, smooth[p][0]) for p in snapshot.sats]
         est = [e for e, u in zip(po.ISB_SYSTEMS, po._estimate_isb(meas, corr)) if u]
+        est = po._with_device(meas, est, [p for p, _ in meas if p in set(device)])
         weights = {p: 1.0 / noise_factor(smooth[p][2], self.par.cn0_ref) for p, _ in meas}
         try:
             bias = po._least_squares(meas, ephs, t_rx, corr, est=est, weights=weights,

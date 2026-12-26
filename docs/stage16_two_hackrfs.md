@@ -894,6 +894,39 @@ computing threads of our own took six cores from 180 to 420 s.
   median, 15.3 m for 95 %. The height was 7.9 m too low in the median, cause open.
 * The weak G18 L2C (25 to 28 dB-Hz) was lost twice.
 
+## E5a/B2a and L1: no signal in common (26 and 27 December 2026)
+
+A on E5a and B2a, B on GPS L1, E1 and B1C, 10 minutes each. Until then the second band had
+always been L2C, and GPS stood on both sides.
+
+**First run (26 December, 23:31).** B dropped out of the position after six seconds and never
+came back. Every signal has a bias of its own, and the offset of the two clocks comes on top.
+With GPS on one side only that is one unknown more than can be told apart: the offset came out
+arbitrary (recalculated: some 400 km, another value for every start). Now one bias (E5a first)
+goes into the offset. The position does not change by this.
+
+The run also said "samples lost" 29 times. Nothing was lost: signal time and GPS time agree
+within 0.2 ms over the whole run. Other programs took nearly all cores, the receiver fell more
+than 12 s behind, and the signal waiting in the reading process beyond the queue of 10 s was
+not counted. It is now.
+
+**Second run (27 December, 0:05), with both corrections.** B took part in 459 of 580
+positions, nothing was lost, no false message. The guard compared up to seven satellites on
+both bands 437 times: ranges within 6 m, no alarm. This is the first real check of the
+Galileo and BeiDou pairs.
+
+| | with B | A alone |
+|---|---|---|
+| Horizontal scatter (rms) | 2.5 m | 3.2 m |
+| Height scatter | 2.0 m | 2.8 m |
+| PDOP | 2.0 | 2.9 |
+
+The tie was formed afresh 29 times, each time without B for some seconds. The crystal
+difference from the Dopplers was -0.268 ppm, that from 60 s of code -0.258 ppm: the
+synthesizers of the two HackRFs are off by that much. 0.010 ppm are 3 m/s, so after some ten
+seconds the values were more than 30 m off the line. The first values now correct the slope,
+and what a long stretch shows is kept. Checked with simulated values, not yet live.
+
 ## Why is the height too low?
 
 In 14 live runs with two HackRFs from 21 to 24 December 2026 the height was 3.7 m too low on

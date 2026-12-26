@@ -294,3 +294,44 @@ def test_wideband(home, tmp_path):
     assert time.time() - began < 3
     assert [n for n, _ in _calls(tmp_path)[-3:]] == ["stop_rx", "close", "exit"]
     assert not (home / "bin" / "hackrf_transfer.started").exists()
+
+
+def test_signal_waiting_in_the_reading_process_is_counted(monkeypatch):
+    """The receiver takes nothing: all blocks received count as waiting, also those that no
+    longer fit into the queue between the processes (live 26 Dec 2026: reported as lost)."""
+    import queue
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    class Device:
+        def __init__(self, path, par, n_bytes, emit, info, messages):
+            self.emit = emit
+
+        def start(self):
+            for i in range(8):
+                self.emit(100 * i, bytes(100), 0.0)
+
+        def poll(self):
+            return None
+
+        def finish(self, stopped):
+            return None
+
+        def close(self):
+            pass
+    monkeypatch.setattr(hackrfreader, "_Library", Device)
+    monkeypatch.setattr(hackrfreader.signal, "signal", lambda *_: None)
+    out, stop, sent = queue.Queue(maxsize=3), threading.Event(), SimpleNamespace(value=0)
+    out.cancel_join_thread = lambda: None
+    t = threading.Thread(target=hackrfreader.read_worker, daemon=True,
+                         args=([], 100, None, out, stop, sent, 6, "lib", None))
+    t.start()
+    time.sleep(0.5)
+    assert out.full() and 600 <= sent.value <= 700        # 6 waiting (one more may be in hand)
+    stop.set()
+    while t.is_alive():
+        try:
+            out.get(timeout=0.1)
+        except queue.Empty:
+            pass
