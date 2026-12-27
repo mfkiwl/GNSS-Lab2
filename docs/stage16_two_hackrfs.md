@@ -1034,8 +1034,10 @@ PDOP above 6 are left out.
   known position the errors of the satellites are up to about 10 m (means over 30 s), usual for
   the old antenna at the window, but five or six satellites with a PDOP of 5 turn that into 15–33 m.
   G28 was the worst: 8° above the horizon and 18–26 m wrong for ten seconds, right after a gap. The
-  filter then began afresh with this error and was 57 m off; since 27 December it carries on the
-  position across a gap. Leaving G28 out makes it worse still (PDOP 8.5).
+  filter then began afresh with this error and was 57 m off. A replay of the recording with the present
+  program, now with BeiDou too, carries on the position across that gap, but is again up to
+  60 m off 25 s after it: G28 stays wrong for too long, and the BeiDou satellites need up to 18 s for their
+  time. Over all 189 epochs: 14 m horizontally, 21 m in height (RMS). Leaving G28 out makes it worse still (PDOP 8.5).
 
   **Weighting by elevation?** No. The range errors at the known position are larger low down
   (3.8 m below 10°, 1.7–1.9 m between 20° and 45°), but weighting that way did not help the

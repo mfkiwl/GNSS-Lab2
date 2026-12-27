@@ -954,6 +954,15 @@ It takes about 6 minutes for 10 minutes of recording at 4 MS/s. Limits: a gap of
 whole milliseconds does not move the code phase and stays unseen; the other bands have only the
 short probes; two gaps very close to each other are reported as one.
 
+**Longer than 20 ms?** With GPS L1 and GLONASS the length is known up to multiples of 20 ms only,
+the spacing of the data bits. The second gap of the wideband recording of 11 December is such a case: reported
+with 10.766 ms, it was 50.766 ms long. A replay on 27 December showed it: four GPS satellites
+read their time anew after it, the receiver clock stepped by 50.766 ms and stayed there, and the
+bias to the three BeiDou satellites, which send their own time, remained at a few metres (40 ms would be
+12 000 km). The search now says so with every such result. A band file whose gaps were filled
+with too few zeros has the wrong time until the satellites send it again (6 s for GPS). The
+pilots of L5, E5a, B2a and E5b do better, up to 100 ms with Galileo or BeiDou.
+
 **Two gaps close to each other** (27 December 2026, artificial signals at 4 MS/s). Both were
 found before, but up to a distance of 1.5 s their lengths were often wrong by several ms, without
 a hint: the whole ms come from the bit edges in the 2 s before and after a gap, and these

@@ -16,7 +16,8 @@ find_gaps() finds such jumps in a 4-MS/s band file (or any L1 recording):
    probes, the moment is narrowed down to 1 ms by bisection.
 
 The code phase gives the size modulo one C/A code period (1 ms = 4000 samples at
-4 MS/s), the data-bit edges the whole milliseconds. A gap of exactly whole
+4 MS/s), the data-bit edges the whole milliseconds – up to multiples of 20 ms: a gap of 50.766 ms
+is reported as 10.766 ms (recording of 11 December 2026). A gap of exactly whole
 milliseconds does not move the code phase and is not seen. The bit edges are taken up to the
 next gap at most (_settle). Real gaps were multiples of
 16 samples: by chance 1 in 1250 is that long at 20 MS/s, 1 in 250 at 4 MS/s. The recording's
@@ -61,7 +62,7 @@ from .iq import read_iq, sample_count
 @dataclass
 class Gap:
     sample: int                # first sample after the gap in the examined file
-    missing: float             # missing samples at the file's rate (modulo 1 ms)
+    missing: float             # missing samples at the file's rate (modulo 1 ms, with whole_ms 20 ms)
     time_s: float              # position in the file [s]
     sats: int                  # satellites that agree
     spread: float              # disagreement between them [samples]
@@ -112,6 +113,8 @@ BANDS = {"gps": ("gps",), "l5": ("l5", "e5a", "b2a"), "glonass": ("glonass",),
          "e5b": ("e5b", "b2b"), "l2c": ("l2c",), "b3i": ("b3i",),
          "g2": ("g2",)}
 MIN_USABLE = 0.8                          # share of usable probes for a verdict "no gaps"
+MODULO_NOTE = ("lengths from the data bits are known up to multiples of 20 ms only: a gap may be "
+               "20, 40, … ms longer than reported")
 PERIOD_MS = {"l2c": 20}                   # code period of the search, 1 ms for the others
 
 
@@ -396,6 +399,8 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
     rep = GapReport(fs, gaps, pr.prns, probes, (end / fs), notes, usable)
     if not rep.checked and band == "gps":
         return weak(f"only {usable} of {probes} probes usable")
+    if gaps and band in ("gps", "glonass", "g2"):
+        notes.append(MODULO_NOTE)
     if not rep.checked:
         notes.append(f"signals too weak: only {usable} of {probes} probes usable – gaps may "
                      "have been missed")
@@ -639,6 +644,8 @@ def _weak_gaps(path: str, fmt: str, fs: float, start_s: float, end: int, toleran
     if not probes:
         notes.append(f"no gap search: too few satellites or less than "
                      f"{(overlap + WEAK_MS * n) / fs:.1f} s of signal")
+    if gaps:
+        notes.append(MODULO_NOTE)
     return GapReport(fs, gaps, used, probes, end / fs, notes, usable)
 
 
