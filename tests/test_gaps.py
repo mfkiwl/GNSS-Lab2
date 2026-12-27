@@ -186,3 +186,44 @@ def test_common_code_drift_is_no_gap(tmp_path):
     cut = _recording(q, 5.2, 4321, dur=6.0, sz=sz)       # 0.8 s before the end
     r = gaps.find_gaps(q)
     assert len(r.gaps) == 1 and abs(r.gaps[0].sample - cut) <= 4000
+
+
+def _cut(path, first, second, at=4.1):
+    """Two gaps (samples) 0.7 s apart in the recording at path; returns their places."""
+    x = np.fromfile(path, np.int8).reshape(-1, 2)
+    a = int(at * 4e6)
+    b = a + first + int(0.7 * 4e6)
+    np.concatenate([x[:a], x[a + first:b], x[b + second:]]).tofile(path)
+    return a, b - first
+
+
+@pytest.mark.parametrize("cn0", [(40, 46), (32, 34)])
+def test_two_gaps_within_a_second(tmp_path, cn0):
+    """The bit edges between two gaps count for the one or the other, never across: the
+    lengths were wrong by several ms."""
+    p = str(tmp_path / "two.bin")
+    _recording(p, 100.0, 0, dur=9.0, sz=sg.random_scenario(6, cn0_range=cn0, seed=7))
+    a, b = _cut(p, 10000, 2320)
+    r = gaps.find_gaps(p)
+    assert [g.missing for g in r.gaps] == pytest.approx([10000, 2320], abs=1.5)
+    assert [g.whole_ms for g in r.gaps] == [2, 0]
+    assert all(abs(g.sample - s) <= 5 * 4000 for g, s in zip(r.gaps, (a, b)))
+
+
+def test_stretch_too_short_for_its_edges():
+    """Only the sum of both gaps is known: the last one gets it, the time after it is right."""
+    n = 4000
+    g = [gaps.Gap(1000 * n, 500.0 + 3 * n, 1.0, 4, 0.1, 3, 4),
+         gaps.Gap(1200 * n, 700.0, 1.2, 4, 0.1, 0, 4)]
+    calls = []
+
+    def whole(g1, before, g2, after, frac):
+        calls.append((g1 // n, before, g2 // n, after, frac))
+        return 7, 3
+    assert gaps._settle(g, n, whole, gaps.CHAIN_MS, 200, 40)
+    assert calls == [(1000, 2000, 1200, 2000, 1200.0)]
+    assert [x.missing for x in g] == [500.0, 700.0 + 7 * n]
+    assert [x.whole_ms for x in g] == [None, None]
+    assert not gaps._settle(g[:1], n, whole, gaps.CHAIN_MS, 200, 40)
+    g[1].sample = 4000 * n                         # far apart: nothing to do
+    assert not gaps._settle(g, n, whole, gaps.CHAIN_MS, 200, 40)

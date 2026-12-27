@@ -951,8 +951,25 @@ equally likely, one gap in 1250 is exactly whole milliseconds long at 20 MS/s, o
 and one in 250 at 4 MS/s. A search of its own for them is therefore not worthwhile.
 
 It takes about 6 minutes for 10 minutes of recording at 4 MS/s. Limits: a gap of exactly
-whole milliseconds does not move the code phase and stays unseen; two gaps within about a
-second may be reported as one or not at all; the other bands have only the short probes.
+whole milliseconds does not move the code phase and stays unseen; the other bands have only the
+short probes; two gaps very close to each other are reported as one.
+
+**Two gaps close to each other** (27 December 2026, artificial signals at 4 MS/s). Both were
+found before, but up to a distance of 1.5 s their lengths were often wrong by several ms, without
+a hint: the whole ms come from the bit edges in the 2 s before and after a gap, and these
+2 s reached over the other gap. Now they end at the neighbouring gap:
+
+| Distance | Satellites of 40–46 dB-Hz | 32–34 dB-Hz |
+|---|---|---|
+| 0.4 s | both right | reported as one |
+| 0.7, 1.0, 1.5 s | both right | both right |
+| 0.2 s | both found, only the sum of the lengths known | reported as one |
+| 0.06 s | one or two, depending on the moment | reported as one |
+
+A gap reported for two has the length of both together, so the time is right again after it.
+If the stretch between two gaps is too short for its bit edges, the last one gets the whole ms of
+both ("whole ms unknown"). L5, E5b and GLONASS checked with 0.6 s: both right. Not
+checked with two such gaps in a real recording.
 
 ## Open
 

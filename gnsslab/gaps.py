@@ -17,7 +17,8 @@ find_gaps() finds such jumps in a 4-MS/s band file (or any L1 recording):
 
 The code phase gives the size modulo one C/A code period (1 ms = 4000 samples at
 4 MS/s), the data-bit edges the whole milliseconds. A gap of exactly whole
-milliseconds does not move the code phase and is not seen. Real gaps were multiples of
+milliseconds does not move the code phase and is not seen. The bit edges are taken up to the
+next gap at most (_settle). Real gaps were multiples of
 16 samples: by chance 1 in 1250 is that long at 20 MS/s, 1 in 250 at 4 MS/s. The recording's
 NAME.rec.json contains the overruns hackrf_transfer reported (gnsslab record) for comparison.
 
@@ -372,6 +373,10 @@ def find_gaps(path: str, fmt: str = "int8", fs: float = 4e6, probe_s: float = 0.
                            + (f", whole ms from the bit or secondary-code edges of {votes}" if votes else
                               ", length modulo 20 ms" if period_ms > 1 else
                               ", whole ms unknown – assumed 0") + ")")
+                    if _settle(gaps, n, lambda g1, s1, g2, s2, f: _whole_periods(
+                            pr, hist, g1, f, n, s1, g2, s2), CHAIN_MS, 200, 40):
+                        report("    close to the gap before, lengths measured again: " + ", ".join(
+                            f"{x.missing:.1f}" for x in _chain(gaps, n)) + " samples")
                     # continue the history with the jump removed
                     for p in hist:
                         hist[p] = [(s, c + med) for s, c in hist[p]]
@@ -498,9 +503,12 @@ def _secondary_start(pr: _Probe, prn: int, start: int, ms: int, n: int) -> Optio
 
 
 def _whole_periods(pr: _Probe, hist: dict, g: int, frac: float, n: int,
-                   span_ms: int = 2000) -> tuple:
+                   span_ms: int = 2000, last: Optional[int] = None,
+                   span_after: int = 2000) -> tuple:
     """Number of whole code periods in the gap from the bit edges before and after it:
-    the edges move earlier by the missing samples. Returns (whole, votes)."""
+    the edges move earlier by the missing samples. Returns (whole, votes). last: the
+    whole periods of all gaps from g to there together, frac then being their sum."""
+    last = g if last is None else last
     votes = []                                   # (whole periods, modulo)
     span_ms = min(span_ms, int(g // n) - 30)     # a gap near the start: what there is
     if span_ms < 200:
@@ -513,7 +521,8 @@ def _whole_periods(pr: _Probe, hist: dict, g: int, frac: float, n: int,
             continue                             # B2b: nothing marks the ms
         edge, mod = (_bit_edge, 20) if sec is None else (_secondary_start, len(sec))
         e1 = edge(pr, p, g - (span_ms + 20) * n, span_ms, n)          # before the gap
-        e2 = edge(pr, p, g + 20 * n, span_ms, n)                      # after it
+        e2 = edge(pr, p, last + 20 * n, min(span_ms, span_after) if last == g else span_after,
+                  n)                                                  # after it
         if e1 is None or e2 is None:
             continue
         diff = (e1 - e2) % (mod * n)
@@ -526,6 +535,50 @@ def _whole_periods(pr: _Probe, hist: dict, g: int, frac: float, n: int,
     if cnt[k] < max(1, (len(votes) + 1) // 2):
         return 0, 0
     return k, int(cnt[k])
+
+
+CHAIN_MS = 2100                           # gaps closer than that disturb each other's bit edges
+
+
+def _chain(gaps: List[Gap], n: int) -> List[Gap]:
+    """The last gap and those before it that follow each other within CHAIN_MS."""
+    k = len(gaps) - 1
+    while k > 0 and gaps[k].sample - gaps[k - 1].sample < CHAIN_MS * n:
+        k -= 1
+    return gaps[k:]
+
+
+def _settle(gaps: List[Gap], n: int, whole: Callable, span: int, least: int, margin: int) -> bool:
+    """Whole ms of gaps close to each other, at the end of the list: the 2 s before and after
+    a gap must not reach over the next one, else the edges of both sides are mixed (two gaps
+    0.2 to 1.5 s apart had lengths wrong by several ms).
+
+    whole(g1, span before g1, g2, span after g2, fractions) → (whole ms from g1 to g2, votes).
+    Where the stretch between two gaps is too short for its edges, only their sum is known: it
+    is given to the last of them, so that the time is right again after it.
+    """
+    chain = _chain(gaps, n)
+    if len(chain) < 2:
+        return False
+    span = min(span, 2000)
+    before, pending = span, []
+    for k, g in enumerate(chain):
+        pending.append(g)
+        end = k == len(chain) - 1
+        after = span if end else min(span, (chain[k + 1].sample - g.sample) // n - margin)
+        w, votes = (0, 0)
+        if after >= least:
+            w, votes = whole(pending[0].sample, before, g.sample, after,
+                             sum(x.missing % n for x in pending))
+        if not votes and not end:
+            continue
+        for x in pending:
+            x.missing, x.whole_ms, x.bit_votes = x.missing % n, None, 0
+        g.missing += w * n
+        if votes and len(pending) == 1:
+            g.whole_ms, g.bit_votes = w, votes
+        before, pending = after, []
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -630,6 +683,9 @@ def _weak_section(pr: _Probe, begin: int, stop: int, step: int, tolerance: float
             g = _weak_gap(pr, phase, pos, rate, group, steps)
             if g is not None:
                 gaps.append(g)
+                same = steps[group[0]][1]
+                _settle(gaps, n, lambda g1, s1, g2, s2, f: _weak_whole(
+                    pr, [pr.prns[j] for j in same], g1, s1, g2, s2, f), CHAIN_MS, 500, 60)
             group = []
         group.append(i)
     return max(0, len(pos) - 2 * side + 1), tested, [pr.prns[j] for j in keep], gaps
@@ -685,10 +741,19 @@ def _weak_gap(pr: _Probe, phase, pos, rate, group, steps) -> Optional[Gap]:
         return None
     _, g, jump, same, spread = best
     frac = float((-jump) % n)
+    whole, count = _weak_whole(pr, [pr.prns[j] for j in same], g, 2000, g, 2000, frac)
+    return Gap(g, frac + whole * n, g / pr.fs, len(same), spread, whole if count else None, count)
+
+
+def _weak_whole(pr: _Probe, prns, g: int, before: int, last: int, after: int, frac: float) -> tuple:
+    """Whole ms of the gaps from g to last, from the bit edges in `before` ms before and `after`
+    ms after them (taken in steps of 500 ms), and the satellites that agree."""
+    n = pr.n
+    before, after = before // 500 * 500, after // 500 * 500
     votes = []
-    for j in same:
-        p = pr.prns[j]
-        e1, e2 = _weak_bit_edge(pr, p, g - 2100 * n, n), _weak_bit_edge(pr, p, g + 100 * n, n)
+    for p in prns:
+        e1 = _weak_bit_edge(pr, p, g - (before + (100 if before == 2000 else 25)) * n, n, before)
+        e2 = _weak_bit_edge(pr, p, last + (100 if after == 2000 else 25) * n, n, after)
         if e1 is not None and e2 is not None:
             votes.append(int(round(((e1 - e2) % (20 * n) - frac) / n)) % 20)
     whole, count = 0, 0
@@ -697,7 +762,7 @@ def _weak_gap(pr: _Probe, phase, pos, rate, group, steps) -> Optional[Gap]:
         whole, count = int(np.argmax(c)), int(np.max(c))
     if count < 2:                                         # one weak satellite is no proof
         whole, count = 0, 0
-    return Gap(g, frac + whole * n, g / pr.fs, len(same), spread, whole if count else None, count)
+    return whole, count
 
 
 def _weak_bit_edge(pr: _Probe, prn: int, start: int, n: int, ms: int = 2000) -> Optional[float]:
