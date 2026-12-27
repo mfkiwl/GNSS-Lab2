@@ -224,6 +224,28 @@ under full load took minutes; with the priority of a window and the cheaper trac
 200 ms took 82.6 s in the live run. Not yet checked with two HackRFs or on the
 L5 band.
 
+**Less computing per search (27 December 2026).** Two changes, with the same detections:
+
+- *Correlation.* A few blocks at a time in a buffer that stays in the cache, and the phase
+  ramp of the code Doppler carried on from block to block. The values agree with the previous ones to
+  1e-6; one thread needs 25 to 31 % less time per Doppler step.
+- *Doppler range.* Once the receiver offset is measured, satellites without an orbit were
+  searched within ±6000 Hz of it. From the ground GPS reaches 4430 Hz on L1, Galileo 3450 Hz and
+  BeiDou 3760 Hz. Now ±4800, ±3800 and ±4100 Hz are searched (scaled with the carrier on the
+  other bands), which leaves about 340 Hz for a moving antenna. E14 and E18 fly on
+  elongated orbits, reach up to 7150 Hz and keep ±6000 Hz.
+
+BeiDou, 7 PRNs, 200 ms, offset known, in the search process of the receiver (one measurement each,
+other programs were running on the computer):
+
+| | before | now |
+|---|---|---|
+| no added load | 28.5 s | 15.8 s |
+| 26 load processes | 38.5 s | 19.2 s |
+
+The load here is not that of the live run (no tracking alongside), so the 82.6 s cannot be
+compared directly. Not yet seen in a live run.
+
 ## Ephemeris cache
 
 Without prior knowledge the first position needs subframes 1, 2 and 3 of

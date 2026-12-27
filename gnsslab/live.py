@@ -1062,6 +1062,20 @@ class EphemerisCache:
 #: half width of the search around a Doppler known from orbit and receiver offset [Hz]:
 #: almanac and place are good to some 10 Hz, 200 Hz are left for an antenna moving at 40 m/s
 EXPECTED_SPAN = 500.0
+#: largest Doppler on L1 [Hz] of a satellite without an orbit, seen from the ground: GPS 4430,
+#: Galileo 3450, BeiDou 3760 (every place and geometry), and about 340 Hz for an antenna
+#: moving at 40 m/s and the receiver offset. E14 and E18 fly on elongated orbits (up to
+#: 7150 Hz): for them the full range stays.
+SAT_DOPPLER = {"gps": 4800.0, "galileo": 3800.0, "beidou": 4100.0}
+ELONGATED = (14, 18)
+
+
+def _doppler_limit(system: str, prn: int) -> float:
+    """How far from the receiver offset this satellite can be [Hz on its carrier]."""
+    orbit = ORBIT_SYSTEM.get(system, system)
+    if orbit not in SAT_DOPPLER or orbit == "galileo" and prn in ELONGATED:
+        return float("inf")
+    return SAT_DOPPLER[orbit] * CARRIER.get(system, F_L1) / F_L1
 
 
 def _search_around(iq: np.ndarray, par, start: int, offset_hz: Optional[float],
@@ -1072,14 +1086,20 @@ def _search_around(iq: np.ndarray, par, start: int, offset_hz: Optional[float],
     from .acquisition import acquire, check_plausibility
     kw = dict(start_sample=start, offset_hz=offset_hz, offset_source=offset_source,
               offset_prior=offset_prior)
-    if measured and offset_hz is not None:
+    known = measured and offset_hz is not None
+    if known:
         par = replace(par, doppler_center=offset_hz,
                       doppler_max=min(par.doppler_max, par.max_sat_doppler))
     near = [p for p in par.prns if p in expected]
     wide = [p for p in par.prns if p not in expected]
-    if not near:
+    groups: Dict[float, List[int]] = {}
+    for p in wide:
+        span = min(par.doppler_max, _doppler_limit(par.system, p)) if known else par.doppler_max
+        groups.setdefault(span, []).append(p)
+    if not near and list(groups) == [par.doppler_max]:
         return acquire(iq, par, **kw)
-    parts = [acquire(iq, replace(par, prns=wide), **kw)] if wide else []
+    parts = [acquire(iq, replace(par, prns=prns, doppler_max=span), **kw)
+             for span, prns in groups.items()]
     parts += [acquire(iq, replace(par, prns=[p], doppler_center=expected[p],
                                   doppler_max=EXPECTED_SPAN), **kw) for p in near]
     res = parts[0]

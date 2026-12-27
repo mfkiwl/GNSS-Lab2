@@ -186,3 +186,51 @@ def test_staged_search(tmp_path):
     res, _ = staged_search(path, "int8", par, refine_ms=0, report=messages.append)
     assert sorted(k.prn for k in res.found()) == [3, 9, 17, 25]
     assert res.params.ms == 200 and messages
+
+
+def test_correlation_is_the_sum_of_the_block_powers():
+    """correlate() against the plain formula: power of every block's circular correlation,
+    code start moved on by the code Doppler."""
+    from gnsslab.acquisition import correlate
+    from gnsslab.cacode import sampled_code
+    ms, dopplers = 10, np.array([-4250.0, 1000.0, 3875.0])
+    x = _signal(random_scenario(4, ppm=0.5, seed=5, cn0_range=(45, 50)), ms).astype(np.complex64)
+    raw = correlate(x, FS, ms, dopplers, [3, 7], surface_prns=[7])
+    x = limit_pulses(x, N)                          # what correlate() works with
+    t, k = np.arange(N) / FS, np.fft.fftfreq(N) * N
+    code = np.conj(np.fft.fft(sampled_code(7, FS, N)))
+    for i, f in enumerate(dopplers):
+        want = np.zeros(N)
+        for m in range(ms):
+            spec = np.fft.fft(x[m * N:(m + 1) * N] * np.exp(-2j * np.pi * f * t))
+            spec = spec * np.exp(-2j * np.pi * k * m * f / F_L1)
+            want += np.abs(np.fft.ifft(spec * code)) ** 2
+        assert np.allclose(raw["surfaces"][7][i], want, rtol=1e-3, atol=1e-4 * want.max())
+        assert raw["profile"][1][i] == pytest.approx(want.max(), rel=1e-3)
+
+
+def test_doppler_range_with_a_known_offset(monkeypatch):
+    """With a measured receiver offset only what a satellite of the system can reach is
+    searched; E14 and E18 (elongated orbits) keep the full range."""
+    from gnsslab import acquisition, live
+    from gnsslab import galileo as gal
+    seen, real = {}, acquisition.acquire
+
+    def note(iq, par, **kw):
+        seen.update({p: (par.dopplers().min(), par.dopplers().max()) for p in par.prns})
+        return real(iq, par, **kw)
+
+    monkeypatch.setattr(acquisition, "acquire", note)
+    monkeypatch.setattr(acquisition, "FFT_WORKERS", acquisition.FFT_WORKERS)
+    iq = _signal(Scenario(fs=FS, seed=3, sats=[]), 4)
+    res = live._search_around(iq, gal.acq_params(FS, ms=4, prns=[5, 14, 7]), 0, -400.0, "x",
+                              False, {7: 900.0}, True)
+    assert [k.prn for k in res.channels] == [5, 14, 7]
+    assert seen[5] == pytest.approx((-4200, 3400), abs=70)
+    assert seen[14] == pytest.approx((-6400, 5600), abs=70)
+    assert seen[7] == pytest.approx((400, 1400), abs=70)
+    live._search_around(iq, gal.acq_params(FS, ms=4, prns=[5]), 0, None, "", False, {}, False)
+    assert seen[5] == pytest.approx((-10000, 10000), abs=70)          # nothing known
+    # the carrier counts: L5 band
+    assert live._doppler_limit("l5", 1) == pytest.approx(4800 * 1176.45 / 1575.42)
+    assert live._doppler_limit("glonass", 1) == float("inf")

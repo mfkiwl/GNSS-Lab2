@@ -60,7 +60,7 @@ try:  # SciPy is optional: multi-core FFT
         return _sfft.fft(a, axis=axis, workers=FFT_WORKERS)
 
     def _ifft(a, axis=-1):
-        return _sfft.ifft(a, axis=axis, workers=FFT_WORKERS)
+        return _sfft.ifft(a, axis=axis, workers=FFT_WORKERS, overwrite_x=True)
 except ImportError:  # pragma: no cover
     def _fft(a, axis=-1):
         return np.fft.fft(a, axis=axis)
@@ -267,8 +267,7 @@ def limit_pulses(iq: np.ndarray, n: int) -> np.ndarray:
 
 def correlate(iq: np.ndarray, fs: float, ms: int, dopplers: np.ndarray,
               prns: Sequence[int], code_doppler: bool = True,
-              surface_prns: Sequence[int] = (), max_elements: int = 1 << 22,
-              period_ms: int = 1, replicas=None, carrier_offset: float = 0.0,
+              surface_prns: Sequence[int] = (), period_ms: int = 1, replicas=None, carrier_offset: float = 0.0,
               carrier: float = F_L1):
     """Core of the PCPS search.
 
@@ -297,7 +296,6 @@ def correlate(iq: np.ndarray, fs: float, ms: int, dopplers: np.ndarray,
     bin_hz = fs / n                       # frequency resolution of a 1 ms block
     t = np.arange(n) / fs
     kk = np.fft.fftfreq(n) * n            # signed FFT indices
-    m_idx = np.arange(ms)
 
     # result buffers
     profile = np.zeros((P, D), dtype=np.float32)
@@ -308,8 +306,11 @@ def correlate(iq: np.ndarray, fs: float, ms: int, dopplers: np.ndarray,
     surfaces = {p: np.zeros((D, n), dtype=np.float32) for p in surface_prns}
     sf_idx = {i: p for i, p in enumerate(prns) if p in surfaces}
 
-    # split PRNs into groups so that the intermediate result [Pc, ms, n] stays small
-    pc = max(1, min(P, max_elements // (ms * n * K)))
+    # One FFT thread (live): a few blocks at a time in one buffer that stays in the cache.
+    # Several threads: all blocks of a replica at once, so that every thread has work.
+    rows = min(ms, 8) if FFT_WORKERS == 1 else ms
+    buf = np.empty((rows, n), dtype=np.complex64)
+    turned = np.empty((ms, n), dtype=np.complex64)
 
     # group Dopplers by fractional part (relative to bin_hz)
     q_all = np.round(dopplers / bin_hz).astype(np.int64)
@@ -321,23 +322,30 @@ def correlate(iq: np.ndarray, fs: float, ms: int, dopplers: np.ndarray,
             Xs = np.roll(X, -q_all[di], axis=1)                       # shift by q bins
             if code_doppler:
                 # code start moves forward by n·f_d/f_carrier samples per block
-                s = m_idx * n * (dopplers[di] - carrier_offset) / carrier   # [ms] samples
-                Xs = Xs * np.exp(-2j * np.pi * np.outer(s, kk) / n).astype(np.complex64)
-            for p0 in range(0, P, pc):
-                p1 = min(P, p0 + pc)
-                c = _ifft(Xs[None, None, :, :] * codes_f[p0:p1, :, None, :], axis=3)
-                pw = (c.real ** 2 + c.imag ** 2).sum(axis=(1, 2))     # [Pc, n]
-                mx = pw.max(axis=1)
-                profile[p0:p1, di] = mx
-                total[p0:p1] += pw.sum(axis=1)
-                better = mx > best_val[p0:p1]
-                for j in np.nonzero(better)[0]:
-                    best_val[p0 + j] = mx[j]
-                    best_row[p0 + j] = pw[j]
-                    best_di[p0 + j] = di
-                for j in range(p0, p1):
-                    if j in sf_idx:
-                        surfaces[sf_idx[j]][di] = pw[j - p0]
+                # (the phase ramp of a block is that of the one before, turned by one step)
+                shift = (dopplers[di] - carrier_offset) / carrier     # [code periods]
+                step = np.exp(-2j * np.pi * shift * kk)
+                ramp = np.ones(n, dtype=np.complex128)
+                for m in range(ms):
+                    np.multiply(Xs[m], ramp.astype(np.complex64), out=turned[m])
+                    ramp *= step
+                Xs = turned
+            for j in range(P):
+                power = np.zeros(2 * n, dtype=np.float32)
+                for code in codes_f[j]:
+                    for m in range(0, ms, rows):
+                        c = buf[:min(rows, ms - m)]
+                        np.multiply(Xs[m:m + rows], code, out=c)
+                        f = np.ascontiguousarray(_ifft(c, axis=1)).view(np.float32)
+                        power += np.einsum("ij,ij->j", f, f)
+                pw = power[0::2] + power[1::2]                        # [n]
+                mx = pw.max()
+                profile[j, di] = mx
+                total[j] += pw.sum()
+                if mx > best_val[j]:
+                    best_val[j], best_row[j], best_di[j] = mx, pw, di
+                if j in sf_idx:
+                    surfaces[sf_idx[j]][di] = pw
     mean = total / (D * n)
     return {
         "n": n, "k": K, "profile": profile, "best_row": best_row, "best_di": best_di,
