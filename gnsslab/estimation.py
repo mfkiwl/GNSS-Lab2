@@ -459,24 +459,23 @@ class Estimator:
         self.lo_dev: Dict[int, List[float]] = {}
         self._prev: Dict[int, Tuple[float, float, float]] = {}   # prn: (sample, p, phase)
         self.isb: Optional[float] = None          # GPS–Galileo bias [m], averaged over snapshots
-        self._isb_n = 0
         self.isb_bds: Optional[float] = None      # GPS–BeiDou bias [m], likewise
-        self._isb_bds_n = 0
         self.isb_b1i: Optional[float] = None      # GPS–BeiDou B1I bias [m], likewise
-        self._isb_b1i_n = 0
+        self.isb_glo: Optional[float] = None      # bias of GLONASS G1 [m], likewise
+        # L5 band: against GPS L5, or without it B2a against E5a
+        self.isb_e5a: Optional[float] = None
+        self.isb_b2a: Optional[float] = None
+        self._l5_reference: Optional[bool] = None
+        self._mean_n: Dict[str, int] = {}         # epochs in each of these means
         self.isb_b2b: Optional[float] = None      # Galileo E5b–BeiDou B2b bias [m], likewise
-        self._isb_b2b_n = 0
         self.isb_b3i: Optional[float] = None      # stage 19: GPS–BeiDou B3I bias [m], likewise
-        self._isb_b3i_n = 0
         self.isb_g2: Optional[float] = None       # stage 21: bias of GLONASS G2 [m], likewise
-        self._isb_g2_n = 0
         # stage 16: what the tie of a second HackRF leaves [m], mean over dev_n epochs
         self.dev: Optional[float] = None
         self._dev_n = 0
         self.dev_n = 30
         self.dev_jump_m = 100.0
         self.isb_if: Optional[float] = None       # bias of the ionosphere-free rows [m]
-        self._isb_if_n = 0
         self.last_gps: Optional[float] = None      # GPS time of the last filter epoch
         self.if_pairs = 0                         # satellites combined in the last epoch
 
@@ -670,49 +669,16 @@ class Estimator:
         if par.ionofree:
             snapshot, raw, smooth, rates, ephs = self._ionofree(
                 snapshot, raw, smooth, rates, ephs, device, t_rx, corr, mask_deg, s)
-        if snapshot is not None and snapshot.isb_m is not None:
-            # the inter-system bias is a hardware constant: running mean (last 100 epochs)
-            self._isb_n = min(self._isb_n + 1, 100)
-            self.isb = snapshot.isb_m if self.isb is None else \
-                self.isb + (snapshot.isb_m - self.isb) / self._isb_n
-        if snapshot is not None and snapshot.isb_bds_m is not None:
-            self._isb_bds_n = min(self._isb_bds_n + 1, 100)
-            self.isb_bds = snapshot.isb_bds_m if self.isb_bds is None else \
-                self.isb_bds + (snapshot.isb_bds_m - self.isb_bds) / self._isb_bds_n
-        if snapshot is not None and snapshot.isb_if_m is not None:
-            self._isb_if_n = min(self._isb_if_n + 1, 100)
-            self.isb_if = snapshot.isb_if_m if self.isb_if is None else \
-                self.isb_if + (snapshot.isb_if_m - self.isb_if) / self._isb_if_n
-        if snapshot is not None and snapshot.isb_b1i_m is not None:
-            self._isb_b1i_n = min(self._isb_b1i_n + 1, 100)
-            self.isb_b1i = snapshot.isb_b1i_m if self.isb_b1i is None else \
-                self.isb_b1i + (snapshot.isb_b1i_m - self.isb_b1i) / self._isb_b1i_n
-        if snapshot is not None and snapshot.isb_b3i_m is not None:
-            self._isb_b3i_n = min(self._isb_b3i_n + 1, 100)
-            self.isb_b3i = snapshot.isb_b3i_m if self.isb_b3i is None else \
-                self.isb_b3i + (snapshot.isb_b3i_m - self.isb_b3i) / self._isb_b3i_n
-        if snapshot is not None and snapshot.isb_g2_m is not None:
-            self._isb_g2_n = min(self._isb_g2_n + 1, 100)
-            self.isb_g2 = snapshot.isb_g2_m if self.isb_g2 is None else \
-                self.isb_g2 + (snapshot.isb_g2_m - self.isb_g2) / self._isb_g2_n
         if snapshot is not None:
-            # E5b band: the clock reference (the system with more satellites) may change
-            # from epoch to epoch – kept as the bias of B2b against E5b in both cases
-            d = snapshot.isb_b2b_m
-            if d is None and snapshot.isb_e5b_m is not None:
-                d = -snapshot.isb_e5b_m
-            if d is not None:
-                self._isb_b2b_n = min(self._isb_b2b_n + 1, 100)
-                self.isb_b2b = d if self.isb_b2b is None else \
-                    self.isb_b2b + (d - self.isb_b2b) / self._isb_b2b_n
-        if (self.isb is not None or self.isb_bds is not None or self.isb_b1i is not None
-                or self.isb_b2b is not None or self.isb_if is not None
-                or self.isb_b3i is not None or self.isb_g2 is not None) and corr.isb != "fixed":
+            self._average_biases(snapshot)
+        if self._mean_n and corr.isb != "fixed":
             # the filter has no bias states: it uses the averaged estimates
             corr_f = po.replace(corr, isb="fixed", isb_m=self.isb or 0.0,
                                 isb_bds_m=self.isb_bds or 0.0, isb_b1i_m=self.isb_b1i or 0.0,
-                                isb_b2b_m=self.isb_b2b or 0.0, isb_if_m=self.isb_if or 0.0,
-                                isb_b3i_m=self.isb_b3i or 0.0, isb_g2_m=self.isb_g2 or 0.0)
+                                isb_glo_m=self.isb_glo or 0.0, isb_e5a_m=self.isb_e5a or 0.0,
+                                isb_b2a_m=self.isb_b2a or 0.0, isb_b2b_m=self.isb_b2b or 0.0,
+                                isb_if_m=self.isb_if or 0.0, isb_b3i_m=self.isb_b3i or 0.0,
+                                isb_g2_m=self.isb_g2 or 0.0)
         else:
             corr_f = corr
         # velocity to start the filter with: only one that a fifth satellite confirms.
@@ -762,6 +728,7 @@ class Estimator:
             self.restarts += 1
             self.last_full = self.full_since = s
             sol = po.Solution(**{**snapshot.__dict__, "kind": "ekf"})
+            sol.isb_e5a_m, sol.isb_b2a_m = self.isb_e5a, self.isb_b2a     # one reference
             return sol, snapshot
         if len(smooth) >= 4:
             self.last_full = s
@@ -783,14 +750,49 @@ class Estimator:
             self.restarts += 1
             self.last_full = self.full_since = s
             sol = po.Solution(**{**snapshot.__dict__, "kind": "ekf"})
+            sol.isb_e5a_m, sol.isb_b2a_m = self.isb_e5a, self.isb_b2a     # one reference
             sol.smoothed = any(m[1] for m in smooth.values())
         self.last_gps = sol.t_gps
         return sol, snapshot
+
+    def _average(self, name: str, value: Optional[float]) -> None:
+        """An inter-system bias is a hardware constant: running mean (last 100 epochs)."""
+        if value is None:
+            return
+        n = self._mean_n[name] = min(self._mean_n.get(name, 0) + 1, 100)
+        old = getattr(self, name)
+        setattr(self, name, value if old is None else old + (value - old) / n)
+
+    def _average_biases(self, snapshot: po.Solution) -> None:
+        for name, field in (("isb", "isb_m"), ("isb_bds", "isb_bds_m"), ("isb_if", "isb_if_m"),
+                            ("isb_b1i", "isb_b1i_m"), ("isb_b3i", "isb_b3i_m"),
+                            ("isb_g2", "isb_g2_m"), ("isb_glo", "isb_glo_m")):
+            self._average(name, getattr(snapshot, field))
+        # E5b band: the clock reference (the system with more satellites) may change
+        # from epoch to epoch – kept as the bias of B2b against E5b in both cases
+        e5b, b2b = snapshot.isb_e5b_m, snapshot.isb_b2b_m
+        self._average("isb_b2b", -e5b if b2b is None and e5b is not None else b2b)
+        # L5 band: the same with E5a and B2a, unless another signal is the reference
+        e5a, b2a = snapshot.isb_e5a_m, snapshot.isb_b2a_m
+        if e5a is None and b2a is None:
+            return
+        other = any(po.system_of(p) not in ("e5a", "b2a") for p in snapshot.sats)
+        if other != self._l5_reference:
+            self._l5_reference = other            # the biases mean something else now
+            for name in ("isb_e5a", "isb_b2a"):
+                setattr(self, name, None)
+                self._mean_n.pop(name, None)
+        if other:
+            self._average("isb_e5a", e5a)
+            self._average("isb_b2a", b2a)
+        else:
+            self._average("isb_b2a", -e5a if b2a is None else b2a)
 
     def _biases(self, sol: po.Solution, smooth: Dict[int, tuple]) -> po.Solution:
         """What the filter has no states for."""
         sol.isb_m, sol.isb_bds_m, sol.isb_b1i_m = self.isb, self.isb_bds, self.isb_b1i
         sol.isb_b3i_m, sol.isb_g2_m = self.isb_b3i, self.isb_g2
+        sol.isb_glo_m, sol.isb_e5a_m, sol.isb_b2a_m = self.isb_glo, self.isb_e5a, self.isb_b2a
         sol.dev_m, sol.isb_if_m = self.dev, self.isb_if
         sol.smoothed = any(m[1] for m in smooth.values())
         return sol

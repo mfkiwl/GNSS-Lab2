@@ -3664,6 +3664,7 @@ class LiveReceiver:
                 "names": [po.sat_label(i) for i in last.sats],
                 "isb_m": last.isb_m,
                 "isb_bds_m": last.isb_bds_m,
+                "isb_glo_m": last.isb_glo_m,
                 "isb_e5a_m": last.isb_e5a_m,
                 "isb_b2a_m": last.isb_b2a_m,
                 "isb_e5b_m": last.isb_e5b_m,

@@ -353,3 +353,33 @@ def test_position_not_kept_when_it_does_not_hold():
     # driving: the velocity of before carries on, uncertain enough to be corrected
     e, est = _gap_run(10.0, dynamics="car", velocity=(10.0, 5.0, 0.0))
     assert est.resumes == 1 and e[60:].max() < 1.5 * e[30:60].max() + 5.0
+
+
+def _snapshot(sats, **bias):
+    sol = po.Solution.__new__(po.Solution)
+    sol.__dict__.update({f: None for f in po.Solution.__dataclass_fields__})
+    sol.__dict__.update(sats=sats, **bias)
+    return sol
+
+
+def test_biases_of_the_l5_band_and_glonass():
+    """The filter took the bias between E5a and B2a (and that of GLONASS G1) as zero.
+    Without GPS L5 the two are each other's reference: one bias, with its sign."""
+    est = es.Estimator(4e6)
+    pair = [po.E5A_ID + 1, po.E5A_ID + 2, po.B2A_ID + 21, po.B2A_ID + 22]
+    est._average_biases(_snapshot(pair, isb_b2a_m=3.0))
+    est._average_biases(_snapshot(pair, isb_e5a_m=-5.0))
+    assert est.isb_b2a == pytest.approx(4.0) and est.isb_e5a is None
+    # GPS L5 joins: both are now meant against it, the old mean does not mix in
+    est._average_biases(_snapshot(pair + [po.L5_ID + 1], isb_e5a_m=-2.0, isb_b2a_m=1.0))
+    assert (est.isb_e5a, est.isb_b2a) == (-2.0, 1.0)
+    est._average_biases(_snapshot([1, 2, po.GLO_ID + 9], isb_glo_m=7.0))
+    assert est.isb_glo == 7.0 and (est.isb_e5a, est.isb_b2a) == (-2.0, 1.0)
+
+
+def test_reference_of_the_l5_band_biases():
+    pair = [po.E5A_ID + 1, po.B2A_ID + 21]
+    assert po.l5_reference([_snapshot(pair)], "b2a") == "Galileo E5a"
+    assert po.l5_reference([_snapshot(pair)], "e5a") == "BeiDou B2a"
+    assert po.l5_reference([_snapshot(pair), _snapshot(pair + [po.L5_ID + 1])], "b2a") == "GPS L5"
+    assert po.l5_reference([_snapshot(pair + [5])], "b2a") == "GPS"         # second HackRF on L1

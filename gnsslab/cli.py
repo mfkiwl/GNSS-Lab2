@@ -1685,8 +1685,8 @@ def cmd_pos(args):
           "  speed [m/s]" + ("  G+E bias [m]" if mixed else "")
           + ("  G+C bias [m]" if mixed_bds else "")
           + ("  G+Ci bias [m]" if mixed_b1i else "")
-          + ("  L5+E5a bias [m]" if mixed_e5a else "")
-          + ("  L5+B2a bias [m]" if mixed_b2a else ""))
+          + ("     E5a bias [m]" if mixed_e5a else "")
+          + ("     B2a bias [m]" if mixed_b2a else ""))
     step = max(1, len(sols) // 12)
     for l in sols[::step]:
         la, lo, h = l.lla
@@ -1741,14 +1741,15 @@ VDOP {z['dop']['vdop']:.1f}  TDOP {z['dop']['tdop']:.1f}
               f"(estimated in {len(isb_b1i)} of {len(sols)} epochs)")
     isb_e5a = [l.isb_e5a_m for l in sols if l.isb_e5a_m is not None]
     if isb_e5a:
-        print(f"  GPS L5–Galileo E5a bias (receiver, after GGTO): {np.mean(isb_e5a):+.1f} m "
+        print(f"  {po.l5_reference(sols, 'e5a')}–Galileo E5a bias (receiver, after GGTO): {np.mean(isb_e5a):+.1f} m "
               f"= {np.mean(isb_e5a) / 0.299792458:+.1f} ns, spread {np.std(isb_e5a):.1f} m")
     isb_b2a = [l.isb_b2a_m for l in sols if l.isb_b2a_m is not None]
     if isb_b2a:
-        print(f"  GPS L5–BeiDou B2a bias (receiver, after BGTO): {np.mean(isb_b2a):+.1f} m "
+        print(f"  {po.l5_reference(sols, 'b2a')}–BeiDou B2a bias (receiver, after BGTO): {np.mean(isb_b2a):+.1f} m "
               f"= {np.mean(isb_b2a) / 0.299792458:+.1f} ns, spread {np.std(isb_b2a):.1f} m")
     for field, what in (("isb_b2b_m", "Galileo E5b–BeiDou B2b"),
                         ("isb_e5b_m", "BeiDou B2b–Galileo E5b"),
+                        ("isb_glo_m", "GPS–GLONASS G1"),
                         ("isb_b3i_m", "GPS–BeiDou B3I"),
                         ("isb_g2_m", "GPS–GLONASS G2")):
         v = [getattr(l, field) for l in sols if getattr(l, field) is not None]

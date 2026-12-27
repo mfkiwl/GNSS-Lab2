@@ -2459,9 +2459,13 @@ class PosTab(QtWidgets.QWidget):
 
     def _isb_text(self) -> str:
         out = []
+        e5a, b2a = (po.l5_reference(self.solutions, x) for x in ("e5a", "b2a"))
         for key, name, off in (("isb_m", "GPS–Galileo", "GGTO"), ("isb_bds_m", "GPS–BeiDou", "BGTO"),
                                ("isb_b2b_m", "E5b–B2b", "GGTO/BGTO"),
                                ("isb_e5b_m", "B2b–E5b", "GGTO/BGTO"),
+                               ("isb_e5a_m", f"{e5a}–E5a", "GGTO"),
+                               ("isb_b2a_m", f"{b2a}–B2a", "BGTO"),
+                               ("isb_glo_m", "GPS–G1", "τGPS"),
                                ("isb_b3i_m", "GPS–B3I", "BGTO"),
                                ("isb_g2_m", "GPS–G2", "τGPS")):
             v = [getattr(l, key) for l in self.solutions if getattr(l, key, None) is not None]

@@ -605,6 +605,28 @@ were flagged unhealthy, not used and released.
   no slow settling to be seen. With three satellites of each system it is well
   determined; runs with few satellites of one system still need time.
 
+**Bias between E5a and B2a in the filter (27 December 2026).** The single-epoch solution
+estimates it, but the Kalman filter did not take it over (it does for the L1, E5b and other
+bands): it calculated as if there were none, and the difference went into position and
+residuals. Now it uses the mean of the single epochs here too. Without a usable GPS L5 the
+two systems are each other's reference; one bias is kept, with its sign. The same was missing
+for GLONASS G1 together with other systems. Two real recordings, filter before and now:
+
+| | FGI (Espoo, 120 s) | own, 17 December (93 s) |
+|---|---|---|
+| Bias of B2a against E5a, single epochs | +5.0 m | −2.1 m |
+| Residuals RMS, before → now (single epochs) | 3.2 → 1.8 m (1.5 m) | 0.86 → 0.71 m (0.59 m) |
+| Height against the single epochs, before → now | +1.6 → +1.7 m | −4.1 → +0.9 m |
+
+In the stored live runs the bias can be calculated afterwards from the residuals and the directions
+of the satellites (for the recording above this gives −2.1 m as well). In eight runs it lies
+between −3.3 and +3.0 m, so it is not a constant of the HackRF; errors of the ionosphere models
+and of the missing BGTO are contained in it. In seven of the eight the height would have been up to
+7 m higher, in the run of 26 December 3 m; in the shortest one (75 epochs) 7 m lower.
+It therefore explains part of the heights that were too low, not all. Not yet seen in a live run.
+`gnsslab pos` and tab 5 now name the reference of the bias (it said "GPS L5" even without GPS),
+and the result files contain the biases of every epoch (`biases_m`).
+
 So 90 min without a gap, after 3–40 gaps in each of the five 30-min runs with
 the reading thread. The exact step that held the thread up is not identified.
 Recordings at 20 MS/s had gaps without any live processing (stage 7), so a
@@ -618,7 +640,8 @@ after 6 s at the start and found again.
 
 * **Position:** 1.6 m (median) and 2.9 m (95 %) from the mean position of control run H; that is
   a comparison of two runs, not with a surveyed point. The height was 7.8 m too low in the median
-  against the antenna height from a topographic map; the cause of this is open.
+  against the antenna height from a topographic map; the cause of this is open in part (see
+  "Bias between E5a and B2a in the filter").
 * **Computing load:** 58 % in the mean with 9.2 channels, 6.3 % of a core per channel for everything
   the receiver does; control run H took 64 % with 6.3 channels, 10.1 % each. Other programs took 2 cores in
   the mean and up to 8 this time; for run H that was not noted.

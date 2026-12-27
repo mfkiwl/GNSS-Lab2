@@ -583,7 +583,7 @@ def channels_from(tracks: Sequence, nav_channels: Sequence,
                      "– GGTO set to 0")
     if any(getattr(k, "system", "gps") == "b2a" for k in nav_channels) and bgto is None:
         notes.append("B2a: no GPS–BeiDou time offset (B-CNAV2 type 33) – set to 0; "
-                     "the GPS–B2a bias takes it up")
+                     "the B2a bias takes it up")
     if any(getattr(k, "system", "gps") == "b2b" for k in nav_channels) and bgto is None:
         notes.append("B2b: no GPS–BeiDou time offset (B-CNAV3 type 40) – set to 0; "
                      "the E5b–B2b bias takes it up")
@@ -658,8 +658,9 @@ class Solution:
     isb_m: Optional[float] = None           # estimated GPS–Galileo inter-system bias × c [m]
     isb_bds_m: Optional[float] = None       # estimated GPS–BeiDou inter-system bias × c [m]
     isb_b1i_m: Optional[float] = None       # estimated GPS–BeiDou B1I bias × c [m]
-    isb_e5a_m: Optional[float] = None       # estimated GPS L5–Galileo E5a bias × c [m]
-    isb_b2a_m: Optional[float] = None       # estimated GPS L5–BeiDou B2a bias × c [m]
+    isb_glo_m: Optional[float] = None       # estimated GPS–GLONASS G1 bias × c [m]
+    isb_e5a_m: Optional[float] = None       # estimated bias of Galileo E5a × c [m]
+    isb_b2a_m: Optional[float] = None       # estimated bias of BeiDou B2a × c [m]
     isb_e5b_m: Optional[float] = None       # estimated bias of Galileo E5b × c [m]
     isb_b2b_m: Optional[float] = None       # estimated Galileo E5b–BeiDou B2b bias × c [m]
     isb_b3i_m: Optional[float] = None       # stage 19: estimated bias of BeiDou B3I × c [m]
@@ -963,6 +964,16 @@ def _estimate_isb(meas: List[Tuple[int, float]], corr: Corrections) -> Tuple[boo
     return tuple(use[e] for e in ISB_SYSTEMS)
 
 
+def l5_reference(sols: Sequence["Solution"], system: str) -> str:
+    """What the bias of E5a or B2a is measured against: GPS L5 is usually flagged unhealthy,
+    then the other of the two is the clock reference."""
+    used = {system_of(p) for l in sols for p in l.sats}
+    other = {"b2a": "e5a", "e5a": "b2a"}[system]
+    if used <= {"e5a", "b2a"}:
+        return {"e5a": "Galileo E5a", "b2a": "BeiDou B2a"}[other]
+    return "GPS L5" if "l5" in used else "GPS"
+
+
 def _with_device(meas: List[Tuple[int, float]], est: Sequence[str],
                  device: Sequence[int]) -> List[str]:
     """The biases of `est` that can be told apart from the clock offset of a second HackRF.
@@ -1045,6 +1056,7 @@ def solve(meas: List[Tuple[int, float]], ephs: Dict[int, dict], t_rx: float,
                         residuals=res, az_el=az_el, dop=_dop(h, x), rejected=rejected,
                         iterations=it, isb_m=bias.get("galileo"),
                         isb_bds_m=bias.get("beidou"), isb_b1i_m=bias.get("b1i"),
+                        isb_glo_m=bias.get("glonass"),
                         isb_e5a_m=bias.get("e5a"), isb_b2a_m=bias.get("b2a"),
                         isb_e5b_m=bias.get("e5b"), isb_b2b_m=bias.get("b2b"),
                         dev_m=bias.get("device"), isb_if_m=bias.get("gps_if"),
@@ -1309,6 +1321,8 @@ def result_dict(solutions: Sequence[Solution], summ: dict, source: str = "",
             "t_gps": l.t_gps, "sample": l.sample, "ecef": [float(v) for v in l.ecef],
             "lla": list(l.lla), "clock_m": l.clock_m, "satellites": l.sats,
             "residuals_m": {str(p): v for p, v in l.residuals.items()},
+            "biases_m": {e: getattr(l, f) for e, f in ISB_FIELD.items()
+                         if getattr(l, f) is not None},
             "az_el": {str(p): list(v) for p, v in l.az_el.items()},
             "dop": l.dop, "rejected": {str(p): v for p, v in l.rejected.items()},
             "kind": l.kind, "smoothed": l.smoothed,

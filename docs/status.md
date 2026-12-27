@@ -66,7 +66,7 @@ recordings work too.
 | Fixed antenna and second band (stage 13) | ✅ / 🧪 | real FGI attack (TG_SFMC): both alarm 2 s after the takeover. The first live run (17 Dec 2026) showed false motion for 2091 of 3319 s; corrected, no finding with the positions of that run. The corrected check finds the FGI attack 3 s after the takeover. Live with the SPK6618H (18 Dec 2026, 2 × 60 min): no finding, except once 12 s after two data gaps – it now pauses after a gap. Second band live needs a second HackRF and a multi-band antenna |
 | Gap search and repair (`gnsslab gaps`) | ✅ / 🧪 | GPS L1 (wideband recordings), L5 band (L5, E5a, B2a pilots) and GLONASS 🧪: the real gaps of 17 Dec 2026 found, filled copies track from start to end |
 | LDPC decoding (B1C, B2a): belief propagation over GF(64) | 🧪 | about 8 dB better than the earlier flip search (simulation). Real B1C frames were already error-free before |
-| Inter-system biases (Galileo, BeiDou, B1I, GLONASS, E5a, B2a) | ✅ / 🧪 | E5a and B2a 🧪. With few satellites the EKF converges slowly (see stage 10) |
+| Inter-system biases (Galileo, BeiDou, B1I, GLONASS, E5a, B2a) | ✅ / 🧪 | E5a–B2a with two real recordings (27 Dec 2026), live ⏳. With few satellites the EKF converges slowly (see stage 10) |
 
 ## Open
 
