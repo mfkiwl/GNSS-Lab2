@@ -166,3 +166,108 @@ def test_tab(tmp_path, monkeypatch):
     assert "locator" in t.label.text() and not t.moments
     w.close()
     app.processEvents()
+
+
+def run_result(alm, start, minutes=60, sector=(170, 310), base=0, week_end=False):
+    """Result of a live run whose antenna sees only the azimuths of sector."""
+    epochs = []
+    for i in range(minutes * 6):
+        t = fc.gps_time(start) + 10.0 * i
+        ids = [k + base for k, a in alm.items() if a["system"] == "gps"
+               for az, el in [po.azimuth_elevation(PLACE, almanac.position(a, t))]
+               if el >= 5 and fc.in_sector(az % 360, sector)]
+        epochs.append({"t_gps": t % 604800 + (604800 if week_end and i else 0),
+                       "ecef": [float(x) for x in PLACE], "satellites": ids})
+    utc = start + dt.timedelta(minutes=minutes)              # end of the run, as live
+    return {"summary": {"utc": utc.strftime("%Y-%m-%d %H:%M:%S UTC")}, "epochs": epochs}
+
+
+def test_learned_view(tmp_path):
+    """Runs behind a window to the south-west teach the forecast that window."""
+    from gnsslab import skyview
+    alm, path = constellation(), str(tmp_path / "v.json")
+    view = skyview.SkyView(path)
+    assert not view and view.free(20, 50)                    # nothing known: free
+    for h in range(0, 24, 2):
+        assert view.learn(run_result(alm, START + dt.timedelta(hours=h)), alm) > 50
+    assert view.learn(run_result(alm, START), alm) == 0      # not twice
+    view.save()
+    view = skyview.SkyView(path)
+    assert len(view.runs) == 12
+    text = open(path, encoding="utf-8").read()
+    assert "ecef" not in text and "lat" not in text          # no position is kept
+    a = fc.forecast(alm, PLACE, START, 12, 20, ["gps"], 10, view=view)
+    b = fc.forecast(alm, PLACE, START, 12, 20, ["gps"], 10, (170, 310))
+    same = sum(len(set(x.seen) & set(y.seen)) for x, y in zip(a, b))
+    assert same > 0.9 * sum(len(y.seen) for y in b)
+    assert same > 0.85 * sum(len(x.seen) for x in a)
+    view.forget()
+    assert not view and not (tmp_path / "v.json").exists()
+
+
+def test_view_only_from_signals_every_satellite_sends():
+    from gnsslab import skyview
+    alm = constellation()
+    with pytest.raises(ValueError, match="no GPS L1"):
+        skyview.observations(run_result(alm, START, base=po.L5_ID), alm)
+    with pytest.raises(ValueError, match="no almanacs"):
+        skyview.observations(run_result(alm, START), constellation(START - dt.timedelta(days=40)))
+    with pytest.raises(ValueError, match="fewer"):
+        skyview.observations(run_result(alm, START, minutes=5), alm)
+    for broken in ({}, {"epochs": [1]}, [], {"epochs": [{}] * 99, "summary": {}}):
+        with pytest.raises(ValueError):
+            skyview.SkyView().learn(broken, alm)
+    # unhealthy satellites say nothing about the direction
+    n = len(skyview.observations(run_result(alm, START), alm))
+    assert len(skyview.observations(run_result(alm, START), alm, set(range(1, 13)))) < n
+
+
+def test_view_over_the_change_of_the_week():
+    """The time of a run runs on past 604800 s; the date in the summary is that of its end."""
+    from gnsslab import skyview
+    start = dt.datetime(2026, 12, 26, 23, 30, tzinfo=dt.timezone.utc)
+    alm = constellation(start)
+    z = run_result(alm, start)
+    want = skyview.observations(z, alm)
+    for e in z["epochs"]:
+        e["t_gps"] += 604800 if e["t_gps"] < 302400 else 0
+    assert skyview.observations(z, alm) == want
+
+
+def test_cli_and_tab_learn(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("PySide6")
+    from PySide6 import QtCore, QtWidgets
+    from gnsslab import live, skyview
+    from gnsslab.gui import MainWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    alm = constellation(now)
+    cache, run, bad = (tmp_path / n for n in ("c.json", "r.json", "bad.json"))
+    cache.write_text(json.dumps({"almanacs": {str(k): v for k, v in alm.items()}}, default=float))
+    run.write_text(json.dumps(run_result(alm, now - dt.timedelta(hours=2)), default=float))
+    bad.write_text("no json")
+    arg = ["sky", "--cache", str(cache), "--system", "gps", "--hours", "2",
+           "--view-file", str(tmp_path / "v.json")]
+    with pytest.raises(SystemExit, match="No view learned"):
+        cli.main(arg + ["--view"])
+    cli.main(arg + ["--learn", str(run), str(bad)])
+    out = capsys.readouterr().out
+    assert "not used" in out and "view learned from 1 run " in out
+
+    monkeypatch.setattr(live, "default_cache_path", lambda: str(cache))
+    monkeypatch.setattr(skyview, "default_path", lambda: str(tmp_path / "gui.json"))
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    t = w.sky_tab
+    assert not t.learned.isEnabled() and not t.forget_action.isEnabled()
+    t.systems.setCurrentIndex(1)
+    t.calculate()
+    free = sum(len(m.seen) for m in t.moments)
+    t.learn([str(run), str(bad)])
+    assert "Learned from 1 of 2 files" in t.label.text() and t.learned.isChecked()
+    assert 0 < sum(len(m.seen) for m in t.moments) < free
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *a: QtWidgets.QMessageBox.Yes)
+    t._forget()
+    assert not t.learned.isEnabled() and sum(len(m.seen) for m in t.moments) == free
+    w.close()
+    app.processEvents()

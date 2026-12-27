@@ -5,7 +5,8 @@ satellite counts if it is healthy, high enough and inside the part of the sky th
 (azimuth sector, e.g. a window to the west: 170–355°). The geometry is the PDOP of these
 satellites, with one clock per constellation as in the position fix.
 
-What the almanac cannot say: whether a signal gets through walls and trees, and which signals a
+What the almanac cannot say: whether a signal gets through walls and trees – that is learned
+from the own runs (skyview.py) – and which signals a
 satellite sends. Older GPS satellites send no L5 or L2C, so for these bands the numbers are an
 upper limit.
 """
@@ -79,7 +80,8 @@ def pdop(views: Sequence[Tuple[str, float, float]]) -> float:
 
 def forecast(almanacs: Dict[int, dict], ecef: np.ndarray, start: dt.datetime, hours: float = 24.0,
              step_min: float = 10.0, systems: Sequence[str] = ("gps",), mask_deg: float = 10.0,
-             sector: Optional[Tuple[float, float]] = None) -> List[Moment]:
+             sector: Optional[Tuple[float, float]] = None, view=None) -> List[Moment]:
+    """view: a skyview.SkyView – only directions the own antenna has received from."""
     from .position import azimuth_elevation
     if hours <= 0 or step_min <= 0:
         raise ValueError("hours and step must be greater than 0")
@@ -96,7 +98,8 @@ def forecast(almanacs: Dict[int, dict], ecef: np.ndarray, start: dt.datetime, ho
             if el < mask_deg:
                 continue
             az = float(az) % 360.0
-            k, where = name(sid, a), m.seen if in_sector(az, sector) else m.hidden
+            free = in_sector(az, sector) and (view is None or view.free(az, float(el)))
+            k, where = name(sid, a), m.seen if free else m.hidden
             if k in where and where[k][1] >= el:
                 continue                    # two GLONASS satellites on one channel: the higher one
             where[k] = (az, float(el))

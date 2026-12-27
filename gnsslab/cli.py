@@ -2587,7 +2587,7 @@ def _sector(text: str) -> tuple:
 def cmd_sky(args):
     """Sky forecast from the stored almanacs."""
     import datetime as dt
-    from . import forecast as fc, live, position as po
+    from . import forecast as fc, live, position as po, skyview
     systems = {"both": "gps+galileo", "all": "gps+galileo+beidou"}.get(args.system, args.system)
     try:
         systems = systems.lower().split("+")
@@ -2598,14 +2598,24 @@ def cmd_sky(args):
     if args.hours <= 0 or args.step <= 0:
         sys.exit("--hours and --step must be greater than 0")
     now = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
-    alm = live.EphemerisCache(args.cache or live.default_cache_path()).almanacs
+    cache = live.EphemerisCache(args.cache or live.default_cache_path())
+    alm = cache.almanacs
+    view = skyview.SkyView(args.view_file or skyview.default_path())
+    if args.learn:
+        for line in skyview.learn_files(view, args.learn, cache):
+            print(line)
+        print(f"View of the antenna: {view.origin}\n")
+    elif args.view and not view:
+        sys.exit("No view learned yet: gnsslab sky --learn RESULT.json … (from gnsslab live --json)")
     n = fc.usable(alm, now, systems)
     if not n:
         sys.exit("No almanacs of these systems from the last 14 days – they come with live runs "
                  "(gnsslab live; GPS takes up to 12.5 minutes).")
     ms = fc.forecast(alm, po.lla_to_ecef(f["lat"], f["lon"], 0.0), now, args.hours, args.step,
-                     systems, args.mask, args.azimuth)
+                     systems, args.mask, args.azimuth, view if args.view or args.learn else None)
     where = f", azimuth {args.azimuth[0]:g}–{args.azimuth[1]:g}°" if args.azimuth else ""
+    if view and (args.view or args.learn):
+        where += f", view learned from {view.origin}"
     print(f"Sky forecast for {args.locator}: {n} almanacs, elevation from {args.mask:g}°{where} "
           "(local time)")
     print(f"\n{'Time':<12} {'Sat':>3}  {'PDOP':>5}  Satellites (elevation)")
@@ -3438,6 +3448,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--azimuth", type=_sector, metavar="FROM-TO",
                    help="only this part of the sky, clockwise, e.g. 170-355 for a window to the west")
     p.add_argument("--pdop", type=float, default=6.0, help="best times: PDOP up to this (default 6)")
+    p.add_argument("--learn", nargs="+", metavar="JSON",
+                   help="learn the view of the antenna from results of own live runs "
+                        "(gnsslab live --json), then use it")
+    p.add_argument("--view", action="store_true", help="only directions of the learned view")
+    p.add_argument("--view-file", metavar="JSON", help="learned view (default: data folder)")
     p.add_argument("--cache", metavar="JSON", help="almanacs (default: data folder)")
     p.add_argument("--json", metavar="FILE", help="save as JSON")
     p.set_defaults(func=cmd_sky)

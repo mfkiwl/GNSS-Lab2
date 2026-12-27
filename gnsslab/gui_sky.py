@@ -13,6 +13,7 @@ from . import forecast as fc
 from . import gui as g
 from . import live
 from . import position as po
+from . import skyview
 
 CHOICES = (("GPS + Galileo + BeiDou", ("gps", "galileo", "beidou")), ("GPS", ("gps",)),
            ("Galileo", ("galileo",)), ("BeiDou", ("beidou",)), ("GLONASS (G1, G2)", ("glonass",)),
@@ -47,6 +48,22 @@ class SkyTab(QtWidgets.QWidget):
                          ("to", self.az1)):
             row.addWidget(QtWidgets.QLabel(label))
             row.addWidget(w)
+        self.learned = QtWidgets.QCheckBox("Learned view")
+        self.learned.setToolTip("Only directions from which this antenna has received satellites in "
+                                "earlier runs (green in the sky view)")
+        self.learn_button = QtWidgets.QToolButton()
+        self.learn_button.setText("Learn   ")
+        self.learn_button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        menu = QtWidgets.QMenu(self.learn_button)
+        menu.addAction("From results of live runs…", self._choose_runs)
+        self.forget_action = menu.addAction("Forget the learned view", self._forget)
+        self.learn_button.setMenu(menu)
+        self.view = skyview.SkyView(skyview.default_path())
+        self.learned.setChecked(bool(self.view) and s.value("sky/learned", False, type=bool))
+        self._view_changed()
+        self.learned.clicked.connect(self.calculate)
+        row.addWidget(self.learned)
+        row.addWidget(self.learn_button)
         row.addWidget(self.button)
         row.addStretch(1)
         lay.addLayout(row)
@@ -70,7 +87,7 @@ class SkyTab(QtWidgets.QWidget):
         right = QtWidgets.QWidget()
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        self.p_sky = g._plot("Sky (blue in view, grey outside the azimuth range)")
+        self.p_sky = g._plot("Sky (blue in view, grey outside the range or the learned view, green)")
         self.p_sky.setAspectLocked(True)
         self.p_sky.hideAxis("bottom")
         self.p_sky.hideAxis("left")
@@ -112,17 +129,65 @@ class SkyTab(QtWidgets.QWidget):
         if not self.moments:
             self.calculate()
 
+    def _view_changed(self):
+        self.learned.setEnabled(bool(self.view))
+        self.forget_action.setEnabled(bool(self.view))
+        if not self.view:
+            self.learned.setChecked(False)
+
+    def _choose_runs(self):
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self, "Results of live runs (gnsslab live --json) or of tab 5", "", "Results (*.json)")
+        if paths:
+            self.learn(paths)
+
+    def learn(self, paths):
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            lines = skyview.learn_files(self.view, paths,
+                                        live.EphemerisCache(live.default_cache_path()))
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self._view_changed()
+        self.learned.setChecked(bool(self.view))
+        self.calculate()
+        used = sum(x.endswith(" counts") for x in lines)
+        self.label.setText(f"Learned from {used} of {len(lines)} files. " + self.label.text())
+        self.label.setToolTip("\n".join(lines))
+
+    def _forget(self):
+        ask = QtWidgets.QMessageBox.question(
+            self, "Forget the learned view", "Forget the view learned from "
+            f"{self.view.origin}? The results themselves are not touched.")
+        if ask == QtWidgets.QMessageBox.Yes:
+            self.view.forget()
+            self._view_changed()
+            self.calculate()
+
+    def _sky(self, sats):
+        g._sky(self.p_sky, sats)
+        if not self.learned.isChecked():
+            return
+        az, el = (x.ravel() for x in np.meshgrid(np.arange(0, 360, 5), np.arange(5, 90, 5)))
+        ok = self.view.share(az, el) >= skyview.FREE
+        r, a = 90.0 - el[ok], np.radians(az[ok])
+        area = pg.ScatterPlotItem(r * np.sin(a), r * np.cos(a), size=8, pen=None,
+                                  brush=pg.mkBrush(44, 160, 44, 60))
+        area.setZValue(-10)
+        self.p_sky.addItem(area)
+
     def calculate(self):
         s = self.main.settings
         for key, value in (("systems", self.systems.currentIndex()), ("hours", self.hours.value()),
                            ("mask", self.mask.value()), ("az0", self.az0.value()),
-                           ("az1", self.az1.value())):
+                           ("az1", self.az1.value()),
+                           ("learned", self.learned.isChecked())):
             s.setValue(f"sky/{key}", value)
         self.moments = []
         for p in (self.p_count, self.p_pdop):
             p.clear()
         self.cursors = []
-        g._sky(self.p_sky, {})
+        self._sky({})
         self.when.setText("")
         systems = self.systems.currentData()
         ref = self.main.pos_tab.reference.text().strip()
@@ -141,7 +206,8 @@ class SkyTab(QtWidgets.QWidget):
             return
         self.moments = fc.forecast(almanacs, po.lla_to_ecef(f["lat"], f["lon"], 0.0), now,
                                    self.hours.value(), STEP_MIN, systems, self.mask.value(),
-                                   (self.az0.value(), self.az1.value()))
+                                   (self.az0.value(), self.az1.value()),
+                                   self.view if self.learned.isChecked() else None)
         self._draw(n)
 
     def _draw(self, n: int):
@@ -184,7 +250,7 @@ class SkyTab(QtWidgets.QWidget):
         m = self.moments[i]
         sats = {k: (a, e, "#1f77b4") for k, (a, e) in m.seen.items()}
         sats.update({k: (a, e, "#999999") for k, (a, e) in m.hidden.items()})
-        g._sky(self.p_sky, sats)
+        self._sky(sats)
         for c in self.cursors:
             c.setValue(m.time.timestamp())
         self.when.setText(f"{m.time.astimezone():%a %d %b %H:%M} local time: {len(m.seen)} satellites, "

@@ -143,7 +143,8 @@ The **user interface** guides you through the stages in eight tabs:
    plus the guard's traffic light and check table against jamming and spoofing.
 7. **Aircraft:** own reception of aircraft at 1090 MHz, map and table (stage 20).
 8. **Sky forecast:** satellites, geometry (PDOP) and sky view of the next hours from the stored
-   almanacs, also for a part of the sky only (a window) – shows when a live run is worthwhile.
+   almanacs, also for a part of the sky only (a window) or with the view of the antenna
+   learned from your own live runs – shows when a live run is worthwhile.
 
 During a live run tabs 2–5 show their step of the running receiver on a page of their own
 (switch *Recording | Live*); satellites of a second HackRF are marked (B).
@@ -216,6 +217,7 @@ gnsslab nav ~/gps_l1.bin --json results/nav.json            # navigation message
 gnsslab pos ~/gps_l1_60s.bin --plot                         # position (≥ 40 s recording)
 gnsslab pos ~/gps_l1_60s.bin --solver ls --no-smoothing    # single epochs as in stage 4
 gnsslab sky --system g2 --azimuth 180-360 --locator JO31jf # best times for a window to the west
+gnsslab sky --learn ~/run1.json ~/run2.json                 # learn the view of the antenna from own runs
 gnsslab live                                                # live with the HackRF
 gnsslab live --file ~/gps_l1_60s.bin                        # replay a recording in real time
 gnsslab guard ~/gps_live_20261209_182533.bin --save g.png   # check for jamming/spoofing
@@ -302,6 +304,7 @@ gnsslab/
   geoid.py         height above sea level ↔ above the ellipsoid, worldwide (EGM96)
   adsb.py          stage 11: online ADS-B data of aircraft (NIC/NACp) as guard source
   forecast.py      sky forecast: satellites and PDOP of the next hours from the stored almanacs
+  skyview.py       view of the own antenna, learned from its live runs
   gui_sky.py       user interface: tab 8, sky forecast
   satstatus.py     stage 12: satellite status from the signal and the operators (NAVCEN, GSC)
   wideband.py      stage 7: split a 20 MS/s wideband recording (file or live stream) into L1 and B1I

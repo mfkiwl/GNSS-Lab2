@@ -342,9 +342,15 @@ gnsslab live --system both                      # live with the HackRF"""))
       "the better) of the next hours and the sky at the time chosen with the slider. It uses the "
       "almanacs of earlier live runs and the reference locator of tab 5, no internet. Behind a "
       "window enter the part of the sky it faces as azimuths, clockwise: 180° to 360° is the west, "
-      "270° to 90° the north. Walls and trees are not known to it, and older GPS satellites send "
-      "no L5 or L2C. On the command line: " + c("gnsslab sky") + ".</p>")
-    a(figure(shots, "tab8_sky.png", "Tab 8: sky forecast for GLONASS at a window to the west"))
+      "270° to 90° the north. Older GPS satellites send no L5 or L2C, that is not considered. On "
+      "the command line: " + c("gnsslab sky") + ".</p>")
+    a("<p><b>Learned view:</b> with <i>Learn</i> the forecast takes the view of the antenna from "
+      "results of earlier live runs (" + c("gnsslab live --json FILE") + "): directions from which "
+      "at least half of the satellites came through count as free, walls and trees drop out "
+      "(green in the sky view). Some hours spread over the day are needed. Kept are only counts "
+      "per direction, no position. After moving the antenna choose <i>Forget the learned view</i>. "
+      "On the command line: " + c("gnsslab sky --learn FILE …") + ", later " + c("--view") + ".</p>")
+    a(figure(shots, "tab8_sky.png", "Tab 8: sky forecast for GLONASS with a learned view (made-up example: window to the west, roof opposite)"))
 
     # ---------------------------------------------------------------- 6
     a(PAGE + "<h2>6 Command line</h2>")

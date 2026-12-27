@@ -104,12 +104,19 @@ def main(path: str, out: str) -> None:
 
 
 def sky(w) -> None:
-    """Tab 8 for GLONASS at a window to the west, with the almanacs kept on this computer."""
+    """Tab 8 for GLONASS with the almanacs kept on this computer. The view is made up (a window
+    to the west with a roof opposite), never the one learned here."""
+    from gnsslab import skyview
     w.pos_tab.reference.setText("JO31jf")
     t = w.sky_tab
     t.systems.setCurrentIndex(4)
-    t.az0.setValue(180)
-    t.az1.setValue(360)
+    t.view = skyview.SkyView()
+    for az in range(0, 360, 10):
+        for el in range(0, 90, 10):
+            free = 200 <= az < 340 and el >= (30 if 250 <= az < 290 else 10) or el == 80
+            t.view.cells[az, el] = [9 if free else 0, 9]
+    t._view_changed()
+    t.learned.setChecked(True)
     t.calculate()
 
 
