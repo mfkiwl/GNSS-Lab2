@@ -98,6 +98,20 @@ pseudoranges are enough to correct the position. The single-epoch solution
 needs four and pauses. After 60 s without a full epoch, or with fewer than
 three satellites, the filter stops.
 
+**Biases between the systems.** The filter has no state for them; it uses the mean of up to
+100 epochs. Since 27 December 2026 each epoch value comes from the smoothed pseudoranges,
+weighted by C/N0, instead of the raw ones with equal weights. Three L1 recordings (GPS, Galileo and,
+except on 21 December evening, BeiDou), before → now:
+
+| | 17 December, 60 s | 21 December evening, 180 s | 21 December, 240 s |
+|---|---|---|---|
+| Scatter GPS–Galileo from epoch to epoch | 1.65 → 0.33 m | 2.59 → 0.60 m | 2.69 → 0.66 m |
+| Scatter GPS–BeiDou | 1.81 → 0.33 m | – | 2.27 → 0.27 m |
+| Distance from the final position (RMS) | 2.95 → 2.60 m | 5.33 → 5.23 m | 12.06 → 12.01 m |
+
+The position gains little, since the mean had smoothed most of it already. The guard keeps
+the single epochs with equal weights.
+
 **After a data gap** clock and carrier smoothing start afresh, but not the position:
 the antenna is still where it was. The filter goes on from the state before the gap, made
 less certain by the motion model for the length of the gap, and the first measurements

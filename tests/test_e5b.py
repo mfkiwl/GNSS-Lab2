@@ -331,7 +331,7 @@ def test_filter_keeps_the_bias_when_the_clock_reference_changes():
         sol = po.Solution.__new__(po.Solution)
         sol.__dict__.update({f: None for f in po.Solution.__dataclass_fields__})
         bias = {"isb_b2b_m": 12.0} if len(seen) == 1 else {"isb_e5b_m": -12.0}
-        sol.__dict__.update(bias)
+        sol.__dict__.update(bias, sats=[])
         return sol
 
     ch = [mock.Mock(prn=po.E5B_ID + i, t_sv=lambda s: 1.0, cn0_at=lambda s: 40.0,

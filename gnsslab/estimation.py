@@ -596,23 +596,29 @@ class Estimator:
                 and (self.last_full - self.full_since) / self.fs >= self.par.bridge_after_s
                 and (s - self.last_full) / self.fs <= self.par.bridge_s)
 
-    def _device_offset(self, snapshot: po.Solution, smooth: dict, ephs: Dict[int, dict],
-                       t_rx: float, corr: po.Corrections, device: Sequence[int]
-                       ) -> Optional[float]:
-        """What the tie of the second HackRF leaves [m]: smoothed pseudoranges, weighted
-        by C/N0. In the snapshot itself every satellite counts alike; there one weak
-        signal with multipath (22 dB-Hz, 10 m off) moved the offset by 5–12 m and the
-        position with it (live run 24 Dec 2026: 11 m too low)."""
-        meas = [(p, smooth[p][0]) for p in snapshot.sats]
-        est = [e for e, u in zip(po.ISB_SYSTEMS, po._estimate_isb(meas, corr)) if u]
-        est = po._with_device(meas, est, [p for p, _ in meas if p in set(device)])
+    def _weighted_biases(self, snapshot: po.Solution, smooth: dict, ephs: Dict[int, dict],
+                         t_rx: float, corr: po.Corrections, device: Sequence[int]
+                         ) -> Dict[str, float]:
+        """What the snapshot estimates besides position and clock – the biases between the
+        systems and what the tie of the second HackRF leaves ("device") [m] – from smoothed
+        pseudoranges, weighted by C/N0. In the snapshot itself every satellite counts alike;
+        there one weak signal with multipath (22 dB-Hz, 10 m off) moved the offset by 5–12 m
+        and the position with it (live run 24 Dec 2026: 11 m too low)."""
+        bias = {e: getattr(snapshot, f) for e, f in po.ISB_FIELD.items()
+                if getattr(snapshot, f) is not None}
+        est = list(bias)
+        if snapshot.dev_m is not None:
+            bias["device"] = snapshot.dev_m
+        meas = [(p, smooth[p][0]) for p in snapshot.sats if p in smooth] if bias else []
+        if not bias or len(meas) < max(4, len(snapshot.sats)):
+            return bias
         weights = {p: 1.0 / noise_factor(smooth[p][2], self.par.cn0_ref) for p, _ in meas}
+        dev = [p for p, _ in meas if p in set(device)] if snapshot.dev_m is not None else []
         try:
-            bias = po._least_squares(meas, ephs, t_rx, corr, est=est, weights=weights,
-                                     device=[p for p, _ in meas if p in set(device)])[2]
+            return po._least_squares(meas, ephs, t_rx, corr, est=est, weights=weights,
+                                     device=dev)[2]
         except np.linalg.LinAlgError:
-            return snapshot.dev_m
-        return bias.get("device", snapshot.dev_m)
+            return bias
 
     def epoch(self, channels: Sequence[po.Channel], s: float, t_rx: float,
               corr: Optional[po.Corrections] = None, mask_deg: float = 5.0
@@ -651,7 +657,8 @@ class Estimator:
         snapshot = po.solve(list(raw.items()), ephs, t_rx, corr, mask_deg, sample=s,
                             device=device) if len(raw) >= 4 else None
         if snapshot is not None and snapshot.dev_m is not None:
-            snapshot.dev_m = self._device_offset(snapshot, smooth, ephs, t_rx, corr, device)
+            snapshot.dev_m = self._weighted_biases(snapshot, smooth, ephs, t_rx, corr,
+                                                   device)["device"]
         if snapshot is not None and snapshot.dev_m is not None and not (
                 self._dev_n >= 5 and abs(snapshot.dev_m - self.dev) > self.dev_jump_m):
             # the tie follows the crystal of the second HackRF; the rest changes
@@ -670,7 +677,9 @@ class Estimator:
             snapshot, raw, smooth, rates, ephs = self._ionofree(
                 snapshot, raw, smooth, rates, ephs, device, t_rx, corr, mask_deg, s)
         if snapshot is not None:
-            self._average_biases(snapshot)
+            bias = self._weighted_biases(snapshot, smooth, ephs, t_rx, corr, device)
+            self._average_biases(po.replace(snapshot, **{
+                po.ISB_FIELD[e]: v for e, v in bias.items() if e != "device"}))
         if self._mean_n and corr.isb != "fixed":
             # the filter has no bias states: it uses the averaged estimates
             corr_f = po.replace(corr, isb="fixed", isb_m=self.isb or 0.0,

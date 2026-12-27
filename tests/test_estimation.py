@@ -383,3 +383,25 @@ def test_reference_of_the_l5_band_biases():
     assert po.l5_reference([_snapshot(pair)], "e5a") == "BeiDou B2a"
     assert po.l5_reference([_snapshot(pair), _snapshot(pair + [po.L5_ID + 1])], "b2a") == "GPS L5"
     assert po.l5_reference([_snapshot(pair + [5])], "b2a") == "GPS"         # second HackRF on L1
+
+
+def test_biases_from_weighted_measurements(monkeypatch):
+    """A weak satellite 10 m off moves the bias between the systems of the filter much less
+    than that of the single epoch, where every satellite counts alike."""
+    est = es.Estimator(4e6)
+    sats = [1, 2, 3, po.GAL_ID + 1, po.GAL_ID + 2]
+    seen = {}
+
+    def least_squares(meas, ephs, t_rx, corr, est=(), weights=None, device=()):
+        seen.update(est=list(est), weights=weights, device=list(device))
+        return None, 0.0, {"galileo": 2.0}, None, {}, {}, 1
+    monkeypatch.setattr(po, "_least_squares", least_squares)
+    smooth = {p: (1.0, True, 45.0 if p != sats[-1] else 25.0) for p in sats}
+    snapshot = _snapshot(sats, isb_m=7.0)
+    assert est._weighted_biases(snapshot, smooth, {}, 1.07, None, []) == {"galileo": 2.0}
+    assert seen["est"] == ["galileo"] and seen["device"] == []
+    assert seen["weights"][1] == 1.0 and seen["weights"][sats[-1]] == pytest.approx(0.1)
+    assert snapshot.isb_m == 7.0                      # the guard keeps the single epoch
+    smooth.pop(1)                                     # one without a smoothed value: as it is
+    assert est._weighted_biases(snapshot, smooth, {}, 1.07, None, []) == {"galileo": 7.0}
+    assert est._weighted_biases(_snapshot(sats), smooth, {}, 1.07, None, []) == {}
