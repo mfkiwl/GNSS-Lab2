@@ -15,10 +15,11 @@ find_gaps() finds such jumps in a 4-MS/s band file (or any L1 recording):
 3. where at least min_sats satellites jump by the same amount between two
    probes, the moment is narrowed down to 1 ms by bisection.
 
-The size is only known modulo one C/A code period (1 ms = 4000 samples at
-4 MS/s). The USB transfers of hackrf_transfer are 16 KB at most, < 0.5 ms at
-20 MS/s, so this is no limit in practice; the recording's NAME.rec.json
-contains the overruns hackrf_transfer reported (gnsslab record) for comparison.
+The code phase gives the size modulo one C/A code period (1 ms = 4000 samples at
+4 MS/s), the data-bit edges the whole milliseconds. A gap of exactly whole
+milliseconds does not move the code phase and is not seen. Real gaps were multiples of
+16 samples: by chance 1 in 1250 is that long at 20 MS/s, 1 in 250 at 4 MS/s. The recording's
+NAME.rec.json contains the overruns hackrf_transfer reported (gnsslab record) for comparison.
 
 Weak satellites (below about 38 dB-Hz, an antenna at a window) are lost in the noise of
 such short probes. If fewer than 80 % of the probes were usable, GPS L1 is searched again

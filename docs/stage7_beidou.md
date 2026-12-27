@@ -944,6 +944,12 @@ search has a band, 30 to 240 s long: every earlier result was right.
 On the four L1 recordings that needed the long probes the old search would have had too few
 usable ones for its "no gaps found".
 
+**How likely is a gap of exactly whole milliseconds?** (27 December 2026) The seven real gaps
+at 20 MS/s with a stored length (0.6 to 11.6 ms, four satellites each) are all multiples of 16 samples,
+to within half a sample: the HackRF loses its data in blocks of 32 bytes. If every multiple is
+equally likely, one gap in 1250 is exactly whole milliseconds long at 20 MS/s, one in 625 at 10 MS/s
+and one in 250 at 4 MS/s. A search of its own for them is therefore not worthwhile.
+
 It takes about 6 minutes for 10 minutes of recording at 4 MS/s. Limits: a gap of exactly
 whole milliseconds does not move the code phase and stays unseen; two gaps within about a
 second may be reported as one or not at all; the other bands have only the short probes.
