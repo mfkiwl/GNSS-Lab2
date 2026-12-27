@@ -968,8 +968,10 @@ a hint: the whole ms come from the bit edges in the 2 s before and after a gap, 
 
 A gap reported for two has the length of both together, so the time is right again after it.
 If the stretch between two gaps is too short for its bit edges, the last one gets the whole ms of
-both ("whole ms unknown"). L5, E5b and GLONASS checked with 0.6 s: both right. Not
-checked with two such gaps in a real recording.
+both ("whole ms unknown"). L5, E5b and GLONASS checked with 0.6 s: both right. Real
+signals: four pairs cut into recordings of 11 and 21 December (0.4 to 1.2 s apart, 0.58 to 5.4 ms
+long) were all found with the right place and length; the known single gaps of 17 December (L5,
+9.039 ms) and 19 December (E5b, 22.358 ms) come out as before.
 
 ## Open
 

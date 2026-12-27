@@ -160,6 +160,7 @@ the guard. The guard then applies two thresholds (`GuardParams`):
 |---|---|---|---|
 | `gap_grace_s` | 10 s | the satellites of the gap are back: their losses do not count | the missing ones count as normal losses |
 | `gap_clock_ms` | 50 ms | the first clock step after the gap is the gap itself | the clock check judges as usual (alarm) |
+| `gap_clock_wait_s` | 5 s | a longer step is judged only this long after the gap: live, the wall clock shows the lost time up to 3 s later than the satellites are back | alarm, up to 5 s later than before |
 
 While a gap is open (and 5 s after) the common-C/N0 and Doppler/orbit checks
 pause. The log gets notes instead of findings, for example
@@ -189,6 +190,10 @@ the deficit of the signal against the wall clock with every block
 grew since the last step. A common C/N0 alarm of the last 6 s is withdrawn
 when a gap follows – the channels fade before the receiver sees the code
 phases go (second 60-min run: alarm 1.2 s before the gap).
+
+In a **replayed file** there is no wall clock to compare with. A long piece missing in the file (20 s cut out
+as a test) is therefore an alarm, "clock error jumps by 19999993 µs": the guard cannot tell it from a
+false time. Live, the same loss is explained by the wall clock (examined 27 December 2026).
 
 ## Traffic light
 

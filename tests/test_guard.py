@@ -567,6 +567,23 @@ def test_signal_lost_before_the_receiver_quiets_the_guard():
         assert g3.p["clock"].max_level == level
 
 
+def test_lost_time_seen_after_the_first_solution():
+    """The satellites are back 1 s after a gap, the comparison with the wall clock shows the
+    lost time 3 s after it: no alarm in between; without that explanation one after 5 s."""
+    f = po.maidenhead_square("JO31jf")
+    here = po.lla_to_ecef(f["lat"] + 0.005, f["lon"], 80.0)
+    for lost, level in ((2.0, 0), (0.0, 2)):
+        g = gd.Guard(2e6)
+        _steady(g, here, 0, 40)
+        g.data_gap(40.0, [3, 8, 14, 22], "channels faded at once")
+        _steady(g, here, 41, 43, jump_m=2.0 * 299792458.0)
+        assert g.p["clock"].level == 0
+        g.wall_deficit(lost)
+        _steady(g, here, 43, 60, jump_m=2.0 * 299792458.0)
+        assert g.p["clock"].max_level == level
+        assert (g.state()["gaps"][0]["clock_ms"] is not None) == (level == 0)
+
+
 def test_clock_step_beyond_the_gap_threshold_stays_an_alarm():
     """A clock step of more than gap_clock_ms after a gap is not explained by it."""
     f = po.maidenhead_square("JO31jf")

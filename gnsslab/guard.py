@@ -169,6 +169,9 @@ class GuardParams:
     # with it – then the gap is only a note, no finding
     gap_grace_s: float = 10.0
     gap_clock_ms: float = 50.0
+    # a longer step is judged only this long after the gap: live, the comparison with the
+    # wall clock sees the lost time up to 3 s later than the satellites are back
+    gap_clock_wait_s: float = 5.0
     # signal lost before the receiver (live: the stream is shorter than the wall
     # clock time): solutions of the next lost_quiet_s are not judged, and the
     # clock may step by up to the lost time (+ gap_clock_ms) with the next gap
@@ -315,6 +318,7 @@ class Guard:
         self._gap: Optional[dict] = None             # gap whose satellites are still missing
         self._clock_since = -1e30                    # clock check only with epochs from here
         self._clock_gap: Optional[dict] = None       # gap whose clock step is still to be seen
+        self._clock_open = (0.0, 0.0)                # epochs waiting for it: not in the prediction
         self._quiet_until = -1e30                    # C/N0 drop and Doppler check paused
         self._lost_until = -1e30                     # solutions not judged (signal lost)
         self._lost_ms = 0.0                          # signal lost since the last gap clock step
@@ -695,10 +699,13 @@ class Guard:
         g = self._clock_gap
         if g is None:
             return False
-        self._clock_gap = None
         ms = error_m / 299792.458
         allowed = self.par.gap_clock_ms + max(self._lost_ms,
                                               1000.0 * (self._deficit - self._deficit_ref))
+        if ms > allowed and t < g["t"] + self.par.gap_clock_wait_s:
+            return False                           # not yet: the lost time may still show
+        self._clock_gap = None
+        self._clock_open = (g["t"], t)
         self._lost_ms = 0.0
         self._deficit_ref = self._deficit
         if ms <= allowed:
@@ -946,8 +953,9 @@ class Guard:
             else:
                 self._clock_gap = None             # too little before the gap: start afresh
                 self._clock_since = t
-        clock = [(tt, c) for tt, _, c in earlier if tt >= self._clock_since]
-        if len(clock) >= 10:
+        a, b = self._clock_open
+        clock = [(tt, c) for tt, _, c in earlier if tt >= self._clock_since and not a <= tt < b]
+        if len(clock) >= 10 and self._clock_gap is None:     # (else the step is still open)
             tt = np.array([a for a, _ in clock])
             uu = np.array([c for _, c in clock])
             k = np.polyfit(tt - t, uu, 1)
