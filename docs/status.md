@@ -54,7 +54,7 @@ recordings work too.
 | Function | Tested with | Notes |
 |---|---|---|
 | Position (Kalman filter, carrier smoothing, Doppler velocity) | ✅ | L1 systems and B1I; L5 band 🧪 |
-| Two HackRFs, one position (stage 16) | ✅ / 🧪 | recordings and 2 × 10 min live with independent clocks (L2C + L1/E1), one run captured; 10 min live E5a/B2a + L1 (27 Dec 2026): B in 459 of 580 positions, guard pairs of Galileo and BeiDou real, the steadier tie not yet live; `--sync` (common clock) synthetic only; command line only |
+| Two HackRFs, one position (stage 16) | ✅ / 🧪 | recordings and 2 × 10 min live with independent clocks (L2C + L1/E1), one run captured; 3 × 10 min live E5a/B2a + L1 (27 Dec 2026): in the last one B in all 567 positions, guard pairs of Galileo and BeiDou real; change of the GPS week corrected, not yet live; `--sync` (common clock) synthetic only; command line only |
 | Guard (jamming, spoofing, plausibility) | ✅ / 🧪 | real: CW lines, sample gaps, clock jumps; a real spoofing attack from the public FGI-SpoofRepo (TG_SFMC): double peaks alarm, C/N0 suspicious, the 70 m position shift itself not reported. Own spoofers only synthetic (from files, never transmitted) |
 | Space weather | ✅ | download of public indices, ΔTEC and ROTI from a 118 s recording |
 | Ephemeris cache, almanac and search prediction | ✅ | GPS, Galileo, BeiDou, GLONASS |

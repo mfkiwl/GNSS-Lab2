@@ -481,7 +481,7 @@ class Estimator:
             t, ph = k.t_sv(s), k.phase(s)
             if t is None or ph is None:
                 continue
-            p = C * (t_rx - t)
+            p = C * (t_rx - po.same_week(t, t_rx))
             now[k.prn] = (s, p, ph)
             old = self._prev.get(k.prn)
             if old is None or not 0 < s - old[0] <= max_gap:
@@ -583,7 +583,7 @@ class Estimator:
             if t is None:
                 self.hatch.state.pop(k.prn, None)
                 continue
-            raw[k.prn] = t
+            t = raw[k.prn] = po.same_week(t, t_rx)
             # per HackRF (stage 16): its own oscillator error
             offset = par.carrier_offset_hz + (self.lo_of(getattr(k, "device", 0)) or 0.0)
             self.hatch.offset = offset

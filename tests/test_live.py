@@ -879,7 +879,7 @@ def test_time_is_shared_after_a_gap():
         rx = _l5_receiver()
         rx.ring.end = int(5 * rx.fs)
         rx.ggto = rx.bgto = None
-        rx.solutions = [SimpleNamespace(ecef=pos + [3000.0, 0.0, 0.0], sample=0.0)]
+        rx.solutions = [SimpleNamespace(ecef=pos + [3000.0, 0.0, 0.0], sample=0.0, t_gps=t0)]
         truth = {}
         for s in sz.sats:
             sid = po.sat_id(s.system, s.prn)

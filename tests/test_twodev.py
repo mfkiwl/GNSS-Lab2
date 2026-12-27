@@ -590,3 +590,55 @@ def test_live_tie_with_a_rate_that_is_off(monkeypatch, seed):
         now[t] = tie.usable
     assert tie.restarts == 1 and tie._rate_off == pytest.approx(-off, abs=1.5e-9)
     assert all(now[t] for t in now if 5 <= t < 100 or t >= 105), [t for t in now if not now[t]]
+
+
+def test_change_of_the_week(scene):
+    """At the change of the GPS week each satellite counts from 0 with its own next message,
+    the others on past 604800 s: position, biases and tie stay the same (the run of
+    27 Dec 2026 got biases of one week and a position 22 m off)."""
+    from gnsslab import estimation
+    rx, prns = scene
+    fs = 4e6
+    a = [_other_channel(k, p, rx) for k, ps in (("e5a", (13, 21)), ("b2a", (24, 40))) for p in ps]
+    b = [po.replace(_other_channel(k, p, rx), device=1)
+         for k, ps in (("e1", (13, 21)), ("b1c", (24, 40))) for p in ps] + \
+        [po.replace(_channel(p, rx, 0.0, 0.0, fs), device=1) for p in prns[:4]]
+
+    def new_week(chans, which):
+        return [po.replace(k, tow_mark=k.tow_mark - nv.WEEK_S) if i in which else k
+                for i, k in enumerate(chans)]
+
+    def run(change):
+        est, out = estimation.Estimator(fs, estimation.EstimatorParams()), []
+        t0 = max(k.t_sv(5 * fs) for k in a + b) + 0.070 - 5.0
+        for n in range(5, 25):
+            which = set(range(0, 12, 2)) if change and n >= 15 else ()
+            sol, _ = est.epoch(new_week(a + b, which), n * fs, t0 + n)
+            out.append(sol)
+        return out
+    for x, y in zip(run(False), run(True)):
+        assert np.linalg.norm(x.ecef - rx) < 200.0
+        assert np.linalg.norm(x.ecef - y.ecef) < 0.1
+        assert y.isb_m == pytest.approx(x.isb_m, abs=0.1)
+        assert y.dev_m == pytest.approx(x.dev_m, abs=0.1)
+    want = twodev.tie_epoch(a, b, 20 * fs, fs, fs, 0.0)
+    for which_a, which_b in (({0, 2}, ()), ((), {1, 3, 5}), ({1}, {0, 4})):
+        got = twodev.tie_epoch(new_week(a, which_a), new_week(b, which_b), 20 * fs, fs, fs, 0.0)
+        assert got[0] == pytest.approx(want[0], abs=1e-9)          # 0.3 m
+        assert got[1] == pytest.approx(want[1], abs=0.1)
+
+
+def test_date_after_the_change_of_the_week():
+    """The time of the positions runs on past 604800 s, the satellites name the new week."""
+    from types import SimpleNamespace
+    from gnsslab import live
+    rx = SimpleNamespace(fix_week=None, solutions=[], _week=lambda: 2450)
+    week = live.LiveReceiver._fix_week
+    assert week(rx) is None
+    rx.solutions = [SimpleNamespace(t_gps=604790.0)]
+    assert week(rx) == 2450
+    rx._week = lambda: 2451
+    rx.solutions = [SimpleNamespace(t_gps=604810.0)]
+    assert week(rx) == 2450
+    rx.fix_week = None                                   # first position after the change
+    assert week(rx) == 2450

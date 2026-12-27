@@ -212,6 +212,16 @@ def sagnac(sat: np.ndarray, travel_time: float) -> np.ndarray:
     return np.array([c * sat[0] + s * sat[1], -s * sat[0] + c * sat[1], sat[2]])
 
 
+def same_week(t: float, ref: float) -> float:
+    """The time t of the week, counted in the same week as ref (≤ half a week apart).
+
+    At the change of the week each satellite starts at 0 again with its own next message,
+    while the receiver and the other satellites count on past 604800 s. Taken as they are,
+    the times differ by a whole week, and the biases between the systems absorbed it
+    (live 27 Dec 2026: position 22 m off)."""
+    return t + nav.WEEK_S * round((ref - t) / nav.WEEK_S)
+
+
 def klobuchar(iono: dict, lat: float, lon: float, az: float, el: float, t_gps: float) -> float:
     """Ionospheric delay on L1 [s] by the Klobuchar model (IS-GPS-200 20.3.3.5.2.5)."""
     e = el / 180.0                                     # semicircles
@@ -1079,6 +1089,7 @@ def positions(channels: Sequence[Channel], fs: float, interval: float = 1.0,
             if t0 is None:
                 # set the receiver clock arbitrarily: ≈ 70 ms after the earliest transmit time
                 t0 = max(t for _, t in meas) + 0.070 - s / fs
+            meas = [(p, same_week(t, t0 + s / fs)) for p, t in meas]
             if sbas_state is not None:          # SBAS messages received up to this epoch
                 while sbas_next < len(sbas_msgs) and sbas_msgs[sbas_next].sample <= s:
                     m = sbas_msgs[sbas_next]

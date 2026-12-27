@@ -925,7 +925,21 @@ The tie was formed afresh 29 times, each time without B for some seconds. The cr
 difference from the Dopplers was -0.268 ppm, that from 60 s of code -0.258 ppm: the
 synthesizers of the two HackRFs are off by that much. 0.010 ppm are 3 m/s, so after some ten
 seconds the values were more than 30 m off the line. The first values now correct the slope,
-and what a long stretch shows is kept. Checked with simulated values, not yet live.
+and what a long stretch shows is kept.
+
+**Third run (27 December, 0:51), with the steadier tie.** The tie stood after 32 s and was
+formed only once; B took part in all 567 positions, nothing was lost, no false message.
+Other programs took several cores during the first three minutes. The guard compared five
+satellites on both bands 518 times, within 4 m.
+
+The GPS week changed during this run (23:59:42 UTC). From eight seconds later on the position was worse:
+steps of up to 22 m, PDOP 4.1 instead of 2.5, up to 21 m too low. Before that it scattered by
+2.8 m horizontally (rms) and 1.5 m in height. Each satellite counts from 0
+again with its own next message, the receiver and the other satellites run on past 604800 s.
+The biases between the systems took up the difference, a whole week. Every transmit time is
+now counted in the week of the receiver time (`position.same_week`), with one HackRF as well,
+and the date is formed with the week in which that time started. Checked with simulated
+signals; the next real change is in the night from Saturday to Sunday.
 
 ## Why is the height too low?
 

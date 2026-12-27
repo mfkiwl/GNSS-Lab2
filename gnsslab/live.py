@@ -1940,7 +1940,7 @@ class LiveReceiver:
         for the visibility prediction: the last fix, otherwise the reference
         locator with the computer clock (live) or the file time."""
         last = self.solutions[-1] if self.solutions else None
-        week = self._week()
+        week = self._fix_week()
         if last is not None and week is not None:
             t = week * nv.WEEK_S + last.t_gps + (self.ring.end - last.sample) / self.fs
             return t, last.ecef, "position fix"
@@ -3101,6 +3101,16 @@ class LiveReceiver:
             self.week = next(iter(self.cached.values())).get("week")
         return self.week
 
+    fix_week: Optional[int] = None      # week of t0, once known
+
+    def _fix_week(self) -> Optional[int]:
+        """GPS week in which the time of the positions counts. That time runs on past
+        604800 s when the week changes during reception; the week of the satellites
+        does not belong to it any more then."""
+        if self.fix_week is None and self.solutions and (week := self._week()) is not None:
+            self.fix_week = week - int(self.solutions[-1].t_gps // nv.WEEK_S)
+        return self.fix_week
+
     # ---- position ----------------------------------------------------------
     SHARE_AGE_S = 120.0                 # last position at most this old …
     SHARE_TOL_S = 1e-4                  # … and 0.1 ms: 30 km of movement in between
@@ -3155,7 +3165,8 @@ class LiveReceiver:
             if x is None:
                 continue
             k, sample, _ = x
-            t_sv = to_gps(lc, lc.time_mark[1] + (k - lc.time_mark[0]) / lc.periods_per_s)
+            t_sv = po.same_week(to_gps(lc, lc.time_mark[1] + (k - lc.time_mark[0])
+                                       / lc.periods_per_s), last.t_gps)
             t_tx = t_sv - nv.clock_correction(lc.eph, t_sv)
             travel = 0.075
             for _ in range(3):
@@ -3609,7 +3620,7 @@ class LiveReceiver:
                 z["detail"] = {"error": f"{type(e).__name__}: {e}"}
         if last is not None:
             la, lo, h = last.lla
-            week = self._week()
+            week = self._fix_week()
             z["solution"] = {
                 "lat": la, "lon": lo, "height": h,
                 "height_msl": geoid.above_sea_level(la, lo, h), "locator": po.maidenhead(la, lo, 8),
@@ -3655,7 +3666,7 @@ class LiveReceiver:
         if not self.par.spaceweather or s / self.fs < self._space_next:
             return
         self._space_next = s / self.fs + 600.0
-        week = self._week()
+        week = self._fix_week()
         if week is None:
             return
         from . import spaceweather as sw

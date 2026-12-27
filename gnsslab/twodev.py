@@ -131,9 +131,9 @@ def tie_epoch(chans_a: Sequence[po.Channel], chans_b: Sequence[po.Channel],
     for _ in range(iterations):
         ma = _meas(chans_a, s_a)
         mb = _meas(chans_b, (t_a + delta) * fs_b)
-        meas = ma + mb
         if not ma or not mb:
             return None
+        meas = [(p, po.same_week(t, ma[0][1])) for p, t in ma + mb]
         est = [e for e, u in zip(po.ISB_SYSTEMS, po._estimate_isb(meas, corr)) if u]
         est = po._with_device(meas, est, [p for p, _ in mb])
         if len(meas) < MIN_SATS + len(est):
