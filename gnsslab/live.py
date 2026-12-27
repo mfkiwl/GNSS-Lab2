@@ -62,7 +62,7 @@ from . import priority
 from . import sbas
 from .acquisition import AcqParams, samples_per_ms
 from .constants import F_L1, PRNS
-from .iq import get_format
+from .iq import check_readable, get_format
 from .tracking import MODE_PLL, ChannelStart, ChannelTracker, DataLost, TrackParams
 from .galtracking import GalileoTracker
 from .bdstracking import BeidouTracker
@@ -424,6 +424,8 @@ class FileSource(Source):
     def __init__(self, path: str, fs: float, fmt: str = "int8", speed: float = 1.0,
                  duration: Optional[float] = None, reference_time: Optional[float] = None, **kw):
         super().__init__(fs, fmt, blocking=speed <= 0, **kw)
+        if os.path.isfile(path):
+            check_readable(path)
         self.path, self.speed, self.duration = path, speed, duration
         name_time = gd.time_from_filename(path) or _rec_start(path)
         self.reference_time = reference_time or name_time or nv.reference_from_file(path)

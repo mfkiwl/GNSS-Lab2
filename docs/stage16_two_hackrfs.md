@@ -1030,6 +1030,27 @@ PDOP above 6 are left out.
 
   No variant is better everywhere, so the weighting stays as it is. The recording of
   11 December is far off with every method (6 satellites) and says little about it.
+* **Why is 11 December so far off?** (examined on 27 December 2026) No fault of the program. At the
+  known position the errors of the satellites are up to about 10 m (means over 30 s), usual for
+  the old antenna at the window, but five or six satellites with a PDOP of 5 turn that into 15–33 m.
+  G28 was the worst: 8° above the horizon and 18–26 m wrong for ten seconds, right after a gap. The
+  filter then began afresh with this error and was 57 m off; since 27 December it carries on the
+  position across a gap. Leaving G28 out makes it worse still (PDOP 8.5).
+
+  **Weighting by elevation?** No. The range errors at the known position are larger low down
+  (3.8 m below 10°, 1.7–1.9 m between 20° and 45°), but weighting that way did not help the
+  position: 28 stored live runs, epoch by epoch without the filter and without C/N0, mean of
+  the errors (horizontal / height):
+
+  | Weighting | Error |
+  |---|---|
+  | **as now (no elevation)** | 7.3 / 7.2 m |
+  | half weight below 15° | 7.4 / 7.4 m |
+  | sin(el) below 30° | 7.6 / 7.7 m |
+  | sin(el) everywhere | 8.4 / 8.4 m |
+
+  With the filter it helped the recording of 11 December (30–90 s: 19 → 12 m horizontally), but not those
+  of 14 and 21 December.
 
 ### All bands compared (26 December 2026)
 

@@ -3685,6 +3685,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.warning(self, "GNSS-Lab", "Please choose an existing "
                                               "recording first (File → Open).")
             return None
+        try:
+            iqm.check_readable(os.path.expanduser(path))
+        except (OSError, ValueError) as ex:
+            if not quiet:
+                QtWidgets.QMessageBox.warning(self, "GNSS-Lab", str(ex))
+            return None
         fs = self.fs.value() * 1e6
         return {"file": os.path.expanduser(path), "format": self.format.currentText(),
                 "fs": fs, "fc": self.fc.value() * 1e6}

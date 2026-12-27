@@ -88,3 +88,22 @@ def test_gaps_takes_the_sample_rate_from_the_recording(tmp_path, capsys):
     main(["gaps", path])
     out = capsys.readouterr().out
     assert "sample rate 8 MS/s taken from" in out and "over 1 s" in out
+
+
+def test_unreadable_file_is_reported(tmp_path, monkeypatch):
+    """Listed with its size, but not readable (network share, failing disk): a message, not
+    the end of the program by a memmap access."""
+    from gnsslab import iq, live
+    path = tmp_path / "x.bin"
+    path.write_bytes(bytes(1000))
+    iq.check_readable(str(path))
+    (tmp_path / "empty.bin").write_bytes(b"")
+    iq.check_readable(str(tmp_path / "empty.bin"))
+
+    def broken(*args, **kw):
+        raise OSError(6, "Device not configured")
+    monkeypatch.setattr(iq, "open", broken, raising=False)
+    with pytest.raises(SystemExit, match="cannot be read.*Device not configured"):
+        main(["acq", str(path)])
+    with pytest.raises(ValueError, match="cannot be read"):
+        live.FileSource(str(path), 4e6)

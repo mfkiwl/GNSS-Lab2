@@ -55,6 +55,24 @@ def sample_count(path: str, fmt: str = "int8") -> int:
     return os.path.getsize(path) // (2 * f.dtype.itemsize)
 
 
+def check_readable(path: str) -> None:
+    """Raises ValueError if the content cannot be read at the start, in the middle or at the end.
+    A file on a network share or a failing disk may be listed with its full size all the same;
+    read through memmap it would then end the program without a message (SIGBUS)."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb", buffering=0) as fh:
+            for pos in (0, size // 2, max(0, size - 1)):
+                fh.seek(pos)
+                fh.read(1)
+    except FileNotFoundError:
+        raise
+    except OSError as err:
+        raise ValueError(f"file cannot be read: {path} ({err.strerror or err}). It is listed, but "
+                         "its content is not available – check the disk or the network connection."
+                         ) from err
+
+
 def _raw_data(path: str, f: Format) -> np.ndarray:
     return np.memmap(path, dtype=f.dtype, mode="r")
 

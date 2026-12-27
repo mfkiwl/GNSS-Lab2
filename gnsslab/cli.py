@@ -50,6 +50,11 @@ def _common_input(ap: argparse.ArgumentParser):
 def _check_file(path: str):
     if not os.path.isfile(path):
         sys.exit(f"file not found: {path}")
+    from .iq import check_readable
+    try:
+        check_readable(path)
+    except ValueError as err:
+        sys.exit(str(err))
 
 
 def _centre_offset(args) -> float:
