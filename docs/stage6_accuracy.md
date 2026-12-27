@@ -98,6 +98,15 @@ pseudoranges are enough to correct the position. The single-epoch solution
 needs four and pauses. After 60 s without a full epoch, or with fewer than
 three satellites, the filter stops.
 
+**After a data gap** clock and carrier smoothing start afresh, but not the position:
+the antenna is still where it was. The filter goes on from the state before the gap, made
+less certain by the motion model for the length of the gap, and the first measurements
+correct it. Until 27 December 2026 it started from a single epoch, which with four satellites
+is easily 50 m off. The old position is dropped if the first epoch contradicts it
+(more than 4 σ), after more than 300 s, or if the filter had run for less than 20 s. The live
+receiver reports "position from before the gap carried on". The guard is not affected: it
+judges the unfiltered single epochs.
+
 Bridging starts only once the filter has run for 20 s on full epochs. In a
 live test (10 December 2026) the first fix came from exactly four satellites;
 one was lost 7 s later, and the young filter, whose velocity was still

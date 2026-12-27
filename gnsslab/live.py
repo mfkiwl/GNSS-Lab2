@@ -3408,8 +3408,12 @@ class LiveReceiver:
             getattr(self.partner, "has_corr", None)
         if hc is not None and hc.clock:          # stage 17: HAS of the E6 HackRF
             corr.has = hc
+        resumes = self.estimator.resumes
         sol, snapshot = self.estimator.epoch(chans, s, self.t0 + s / self.fs, corr,
                                              self.par.mask_deg)
+        if self.estimator.resumes > resumes:
+            self.report(f"position from before the gap carried on (a single measurement is "
+                        f"{self.estimator.resume_off_m:.0f} m from it)")
         if sol is None:
             self.note = "no solution (geometry or measurement errors)"
             return

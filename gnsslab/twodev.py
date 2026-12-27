@@ -293,18 +293,19 @@ class LiveTie:
     agree with each other, the tie starts afresh from them (and reports it).
 
     The slope (crystal difference) follows from a few noisy values only badly and
-    then runs away within seconds. Until the values span RATE_SPAN_S it is taken
-    from the Dopplers of satellites that both receive (rate given to update()), or
-    from a stretch at least that long before a gap. The Dopplers contain what the two
+    then runs away within seconds. Until the values span RATE_SPAN_S it starts from
+    a stretch at least that long before a gap, or without one from the Dopplers of
+    satellites that both receive (rate given to update()). The Dopplers contain what the two
     synthesizers are off (0.010 ppm = 3 m/s, live 27 Dec 2026: beyond 30 m and tied afresh
-    29 times in ten minutes): the values correct this from the start, a long stretch
-    tells it exactly.
+    29 times in ten minutes), and with the few satellites right after a gap they are worse
+    still. No start value is taken as exact: the new values always correct it.
 
     suspend(): a receiver noticed samples missing. The tie is not used until an
     epoch confirms it or it has started afresh."""
 
     RATE_SPAN_S = 20.0
     DOPPLER_RATE_SIGMA_MPS = 3.0
+    STRETCH_RATE_SIGMA_MPS = 1.0
 
     def __init__(self, sync: bool = False, guess_s: float = 0.0, window_s: float = WINDOW_S,
                  min_points: int = 5, jump_points: int = 3):
@@ -316,7 +317,6 @@ class LiveTie:
         self.tie: Optional[Tie] = None
         self.restarts = 0
         self._rate: Optional[float] = None                   # slope of a long stretch
-        self._rate_off: Optional[float] = None               # … minus that of the Dopplers
         self.last_note: Optional[str] = None
 
     @property
@@ -369,16 +369,13 @@ class LiveTie:
         self.points = [p for p in self.points if p[0] >= t_a - self.window_s]
         span = self.points[-1][0] - self.points[0][0]
         long = span >= self.RATE_SPAN_S
-        known_rate, sigma = self._rate, 0.0
-        if rate is not None:
-            known_rate = rate + (self._rate_off or 0.0)
-            sigma = self.DOPPLER_RATE_SIGMA_MPS if self._rate_off is None else 0.0
+        known_rate, sigma = self._rate, self.STRETCH_RATE_SIGMA_MPS
+        if known_rate is None:
+            known_rate, sigma = rate, self.DOPPLER_RATE_SIGMA_MPS
         self.tie = fit(self.points, self.sync, rate=None if long else known_rate,
                        rate_sigma_mps=sigma)
         if self.ready and long:
             self._rate = self.tie.rate
-            if rate is not None:
-                self._rate_off = self.tie.rate - rate
         if note is None and self.ready and not was:
             note = self.tie.text()
         if note is None and was and not self.ready and self.tie is not None:

@@ -284,3 +284,72 @@ def test_slipped_carrier_at_the_start_of_the_filter():
     assert max(err[5:]) < 20.0 and err[-1] < 5.0
     # one slip while the filter runs is still ignored
     assert max(_run_with_slips(4, {6: 120.0})) < 5.0
+
+
+def _gap_run(gap_s, moved=(0.0, 0.0, 0.0), dynamics="static", velocity=(0.0, 0.0, 0.0), seed=1,
+             before=60, gaps=1):
+    """Four satellites with noise; after `before` seconds a gap of gap_s that the sample count
+    does not show, repeated `gaps` times. Error of each position [m] and the estimator."""
+    rx, ephs, _ = _geometry(5)
+    visible = [9, 16, 20, 21]                                # PDOP 6.3
+    corr = po.Corrections(ionosphere=False, troposphere=False)
+    est = es.Estimator(1000.0, es.EstimatorParams(velocity=False, smoothing=False,
+                                                  dynamics=dynamics))
+    rng, v = np.random.default_rng(seed), np.array(velocity)
+    state = {"lost": 0.0, "at": rx}
+
+    class Noisy:
+        def __init__(self, prn):
+            self.prn, self.eph = prn, ephs[prn]
+
+        def t_sv(self, s):
+            e = state["noise"].get(self.prn, 0.0)
+            return po.signal_time(self.eph, state["at"], T0 + s / 1000.0 + state["lost"],
+                                  atmosphere=False)[0] + e / C
+
+        def doppler(self, *a):
+            return None
+
+        def phase(self, s):
+            return None
+
+        def cn0_at(self, s):
+            return 35.0
+    chans, out = [Noisy(p) for p in visible], []
+    for k in range(before + 30):
+        if before <= k < before + gaps:
+            est.restart()
+            state["lost"] += gap_s
+            rx = rx + np.array(moved)
+        state["at"] = rx + v * (k + state["lost"])
+        state["noise"] = dict(zip(visible, rng.normal(0, 8.0, 4)))
+        # the receiver clock runs on by the sample count, only the jump of a gap is missing
+        sol, _ = est.epoch(chans, k * 1000.0, T0 + k, corr)
+        out.append(np.linalg.norm(sol.ecef - state["at"]))
+    return np.array(out), est
+
+
+def test_position_kept_over_a_gap():
+    """After a gap the clock starts afresh, not the position (live 23 Dec 2026: 55 m off)."""
+    for seed in range(5):
+        e, est = _gap_run(20.0, seed=seed)
+        assert est.resumes == 1 and est.restarts == 1
+        assert e[60:].max() < 1.3 * e[50:60].max() + 2.0
+    # a disturbance tears many gaps in a row: the position survives them all
+    e, est = _gap_run(3.0, gaps=12)
+    assert est.resumes == 12 and e[60:].max() < 1.3 * e[50:60].max() + 4.0
+
+
+def test_position_not_kept_when_it_does_not_hold():
+    # carried away during the gap: the old position is dropped at once
+    e, est = _gap_run(60.0, moved=(3000.0, 0.0, 0.0))
+    assert est.resumes == 0 and est.restarts == 2 and e[60:].max() < 200.0
+    # a gap longer than RESUME_S
+    e, est = _gap_run(400.0)
+    assert est.resumes == 0 and est.restarts == 2
+    # a filter that had run for a few seconds only
+    e, est = _gap_run(10.0, before=8)
+    assert est.resumes == 0
+    # driving: the velocity of before carries on, uncertain enough to be corrected
+    e, est = _gap_run(10.0, dynamics="car", velocity=(10.0, 5.0, 0.0))
+    assert est.resumes == 1 and e[60:].max() < 1.5 * e[30:60].max() + 5.0

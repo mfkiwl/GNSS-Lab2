@@ -281,6 +281,26 @@ class Ekf:
         self.s = sol.sample
         self.rates_off = 0
 
+    def resume(self, x: np.ndarray, p: np.ndarray, dt: float, snapshot: po.Solution) -> bool:
+        """Go on after a data gap of dt seconds from the state (x, p) before it. Position,
+        velocity and drift still hold, less certain by the motion model; the clock is new.
+        False if the first measurement contradicts the old position."""
+        self.x, self.p = x.copy(), p.copy()
+        self.predict(dt)
+        pdop = snapshot.dop.get("pdop", float("inf"))
+        if not np.isfinite(pdop):
+            return False
+        # σ of a single epoch: as assumed in init, plus what the state itself does not know
+        sigma = np.sqrt(max(10.0, 5.0 * pdop) ** 2 + np.trace(self.p[:3, :3]))
+        if np.linalg.norm(snapshot.ecef - self.x[:3]) > 4.0 * sigma:
+            return False
+        self.x[6] = snapshot.clock_m
+        self.p[6, :] = self.p[:, 6] = 0.0
+        self.p[6, 6] = max(100.0, 10.0 * pdop) ** 2
+        self.s = snapshot.sample
+        self.rates_off = 0
+        return True
+
     def predict(self, dt: float) -> None:
         f = np.eye(8)
         f[0:3, 3:6] = np.eye(3) * dt
@@ -457,16 +477,47 @@ class Estimator:
         self.dev_jump_m = 100.0
         self.isb_if: Optional[float] = None       # bias of the ionosphere-free rows [m]
         self._isb_if_n = 0
+        self.last_gps: Optional[float] = None      # GPS time of the last filter epoch
         self.if_pairs = 0                         # satellites combined in the last epoch
+
+        # state before a data gap: (x, P, GPS time), and whether the filter runs on from one
+        self.before: Optional[Tuple[np.ndarray, np.ndarray, float]] = None
+        self.resumed = False
+        self.resumes = 0
+        self.resume_off_m = 0.0          # how far the first single epoch was from it
 
     def reset(self) -> None:
         self.initialized = False
+        self.resumed = False
         self.diverged = 0
+
+    #: longest gap [s] after which the position before it is still used
+    RESUME_S = 300.0
+
+    def _keep(self) -> None:
+        """Remember a filter that has settled, for the time after a gap. One that has just
+        begun again leaves the older state (a disturbance often tears many gaps in a row)."""
+        if self.initialized and self.last_gps is not None and (
+                self.resumed or self.full_since is not None
+                and (self.ekf.s - self.full_since) / self.fs >= self.par.bridge_after_s):
+            self.before = (self.ekf.x.copy(), self.ekf.p.copy(), self.last_gps)
+
+    def _resume(self, snapshot: po.Solution) -> bool:
+        if self.before is None:
+            return False
+        x, p, t = self.before
+        self.before = None
+        dt = (snapshot.t_gps - t + nav.WEEK_S / 2) % nav.WEEK_S - nav.WEEK_S / 2
+        self.resume_off_m = float(np.linalg.norm(snapshot.ecef - x[:3]))
+        return 0.0 <= dt <= self.RESUME_S and self.ekf.resume(x, p, dt, snapshot)
 
     def restart(self) -> None:
         """After a jump in the sample stream: filter, carrier smoothing and the
         code-minus-carrier history all belong to the time before – start afresh
-        (the oscillator estimate itself stays valid)."""
+        (the oscillator estimate itself stays valid). The antenna is still where it was:
+        the filter goes on from its position (live 23 Dec 2026: 55 m off with four
+        satellites after a gap, 5 m before it)."""
+        self._keep()
         self.reset()
         self.hatch.state.clear()
         self._prev = {}
@@ -693,10 +744,19 @@ class Estimator:
 
         # ---- Kalman filter
         if self.initialized and (s - self.ekf.s) / self.fs > 30.0:
+            self._keep()
             self.reset()                                  # long outage: start again
         if not self.initialized:
             if snapshot is None:
                 return None, None
+            if self._resume(snapshot):
+                sol = self.ekf.update(smooth, rates, ephs, t_rx, corr_f, mask_deg, s)
+                if sol is not None:
+                    self.initialized = self.resumed = True
+                    self.resumes += 1
+                    self.last_full = self.full_since = s
+                    self.last_gps = sol.t_gps
+                    return self._biases(sol, smooth), snapshot
             self.ekf.init(snapshot, start_v, start_d)
             self.initialized = True
             self.restarts += 1
@@ -710,13 +770,7 @@ class Estimator:
         self.ekf.predict((s - self.ekf.s) / self.fs)
         sol = self.ekf.update(smooth, rates, ephs, t_rx, corr_f, mask_deg, s)
         if sol is not None:
-            sol.isb_m = self.isb
-            sol.isb_bds_m = self.isb_bds
-            sol.isb_b1i_m = self.isb_b1i
-            sol.isb_b3i_m = self.isb_b3i
-            sol.isb_g2_m = self.isb_g2
-            sol.dev_m = self.dev
-            sol.isb_if_m = self.isb_if
+            self._biases(sol, smooth)
         if sol is not None and snapshot is not None:
             far = np.linalg.norm(sol.ecef - snapshot.ecef) > par.reinit_m
             self.diverged = self.diverged + 1 if far else 0
@@ -729,5 +783,14 @@ class Estimator:
             self.restarts += 1
             self.last_full = self.full_since = s
             sol = po.Solution(**{**snapshot.__dict__, "kind": "ekf"})
-        sol.smoothed = any(m[1] for m in smooth.values())
+            sol.smoothed = any(m[1] for m in smooth.values())
+        self.last_gps = sol.t_gps
         return sol, snapshot
+
+    def _biases(self, sol: po.Solution, smooth: Dict[int, tuple]) -> po.Solution:
+        """What the filter has no states for."""
+        sol.isb_m, sol.isb_bds_m, sol.isb_b1i_m = self.isb, self.isb_bds, self.isb_b1i
+        sol.isb_b3i_m, sol.isb_g2_m = self.isb_b3i, self.isb_g2
+        sol.dev_m, sol.isb_if_m = self.dev, self.isb_if
+        sol.smoothed = any(m[1] for m in smooth.values())
+        return sol

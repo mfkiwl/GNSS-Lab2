@@ -649,7 +649,9 @@ and several emulators, recorded this time) took the computing time, from 287 to 
   95 % below 14.3 m, height 3.3 m too low, with up to twelve satellites; the tie did not
   start afresh once in the whole run.
 * The first position after the gap, from four L2C satellites, was 55 m off; when the
-  second HackRF joined it was 34 m, 10 s later 15 m.
+  second HackRF joined it was 34 m, 10 s later 15 m. Since 27 December the filter carries on
+  the position from before the gap
+  ([stage 6](stage6_accuracy.md#3-extended-kalman-filter)).
 * The guard reported a common drop of C/N0 for 18 s during the disturbance. Whether that
   was only the missing signal is not known: an antenna was to be covered at that time.
 
@@ -940,6 +942,22 @@ The biases between the systems took up the difference, a whole week. Every trans
 now counted in the week of the receiver time (`position.same_week`), with one HackRF as well,
 and the date is formed with the week in which that time started. Checked with simulated
 signals; the next real change is in the night from Saturday to Sunday.
+
+**After a gap (replay, 27 December).** The recording of 21 December with 20 s cut out of both
+streams showed that the steadier tie had a weakness there: the slope from the Dopplers of the
+few satellites right after the gap was 3.6 m/s off and was taken as exact. The tie was formed
+afresh five times and the position drifted by 58 m. Now the slope of the long stretch before
+the gap is the start, and the new values always correct it.
+
+| | before | now |
+|---|---|---|
+| Tie formed afresh after the gap | 5 times | once |
+| Crystal difference (long line: -0.237 ppm) | -0.225 ppm | -0.235, later -0.237 ppm |
+| Largest distance from the position before the gap | 58 m | 21 m |
+
+In the same replay the filter carried on the position from before the gap (see above); a single
+epoch was 25 m from it, with the first HackRF alone 62 m. A real gap in a live run has not
+been seen with this yet.
 
 ## Why is the height too low?
 

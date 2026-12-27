@@ -588,8 +588,28 @@ def test_live_tie_with_a_rate_that_is_off(monkeypatch, seed):
             tie.suspend()
         tie.update([], [], float(t), 1.0, 1.0, rate=rate + off)
         now[t] = tie.usable
-    assert tie.restarts == 1 and tie._rate_off == pytest.approx(-off, abs=1.5e-9)
+    assert tie.restarts == 1 and tie._rate == pytest.approx(rate, abs=1.5e-9)
     assert all(now[t] for t in now if 5 <= t < 100 or t >= 105), [t for t in now if not now[t]]
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("off_after", (0.012e-6, -0.012e-6))
+def test_dopplers_worse_after_a_gap(monkeypatch, seed, off_after):
+    """Right after a gap the Dopplers of few satellites gave a slope 3.6 m/s off, trusted
+    as exact: tied afresh every 15 s, the position drifted 58 m (replay 27 Dec 2026)."""
+    rate = -0.237e-6
+    noise = np.random.default_rng(seed).normal(0, 6.0 / C, 260)
+    monkeypatch.setattr(twodev, "tie_epoch", lambda a, b, s, *_: (
+        1e-5 + rate * s + noise[int(s)] + (-1430.0 / C if s >= 100 else 0.0), 3.0))
+    tie = twodev.LiveTie()
+    for t in list(range(80)) + list(range(100, 260)):
+        if t == 100:
+            tie.suspend()
+        tie.update([], [], float(t), 1.0, 1.0, rate=rate + (off_after if t >= 100 else 0.002e-6))
+        if t >= 106:
+            assert tie.usable
+            assert abs(tie.tie.delta(t) - (1e-5 + rate * t - 1430.0 / C)) * C < 15.0
+    assert tie.restarts == 1
 
 
 def test_change_of_the_week(scene):
