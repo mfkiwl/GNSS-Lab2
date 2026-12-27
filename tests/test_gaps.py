@@ -35,6 +35,7 @@ def test_gap_found_with_whole_ms(tmp_path, missing):
     g = r.gaps[0]
     assert abs(g.sample - cut) <= 4000            # within 1 ms
     assert g.missing == pytest.approx(missing, abs=1.0)
+    assert r.notes == [gaps.MODULO_NOTE]           # 20 ms more would look the same
 
 
 def test_no_gap(tmp_path):

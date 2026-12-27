@@ -280,6 +280,15 @@ def test_guard_with_both_sources():
     assert own.as_dict(50.0, 10.0)["credit"] == "own reception"
 
 
+def _wait_for_data(own, limit=120.0):
+    """The process starts within a second, on a computer with a load of 200 not within 20 s
+    (28 December 2026). The limit only ends a hang."""
+    t = time.time()
+    while own.data is None and own.running and time.time() - t < limit:
+        time.sleep(0.05)
+    assert own.data is not None, own.error
+
+
 def test_own_process_and_live_receiver(tmp_path):
     """Reception in a process of its own; the live receiver hands it to the guard without a position."""
     flights = ms.example_flights(50.0, 10.0, n=8)
@@ -289,7 +298,7 @@ def test_own_process_and_live_receiver(tmp_path):
     ms.synth_file(path, flights, 12.0)
     quiet = str(tmp_path / "quiet.bin")
     g = np.random.default_rng(1)
-    g.integers(-20, 20, int(2 * 2e6 * 16), dtype=np.int8).tofile(quiet)
+    g.integers(-20, 20, int(2 * 2e6 * 20), dtype=np.int8).tofile(quiet)
     own = ms.Reception(live.FileSource(path, ms.FS, speed=1.0), (50.0, 10.0))
     lines = []
     rx = live.LiveReceiver(live.FileSource(quiet, 2e6, speed=1.0),
@@ -298,6 +307,7 @@ def test_own_process_and_live_receiver(tmp_path):
     rx.OWN_AIRCRAFT_S = 1.0
     rx.own_aircraft = lambda: own.data
     own.start()
+    _wait_for_data(own)
     try:
         z = rx.run()
     finally:
@@ -317,9 +327,7 @@ def test_process_stopped_or_killed(tmp_path):
     for kill in (False, True):
         own = ms.Reception(live.FileSource(path, ms.FS, speed=1.0))
         own.start()
-        t = time.time()
-        while own.data is None and time.time() - t < 20:
-            time.sleep(0.05)
+        _wait_for_data(own)
         assert own.running and own.state["t"] > 0
         own.proc.kill() if kill else own.stop()
         own.wait()
@@ -329,8 +337,8 @@ def test_process_stopped_or_killed(tmp_path):
 def test_live_command_with_aircraft(tmp_path, capsys):
     from gnsslab import cli
     path, quiet = str(tmp_path / "air.bin"), str(tmp_path / "quiet.bin")
-    ms.synth_file(path, ms.example_flights(50.0, 10.0, n=6), 14.0)
-    np.random.default_rng(1).integers(-20, 20, int(2 * 2e6 * 13), dtype=np.int8).tofile(quiet)
+    ms.synth_file(path, ms.example_flights(50.0, 10.0, n=6), 26.0)
+    np.random.default_rng(1).integers(-20, 20, int(2 * 2e6 * 25), dtype=np.int8).tofile(quiet)
     cli.main(["live", "--file", quiet, "--fs", "2M", "--speed", "1", "--aircraft-file", path,
               "--no-spaceweather"])
     text = capsys.readouterr().out
