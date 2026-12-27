@@ -177,3 +177,13 @@ def test_l5_health_is_kept_apart_from_l1():
     d = ss.info(s.sats, op, found, [], NOW)
     assert d["satellites"]["G27 L5"]["operator"]["status"] == ss.USABLE
     assert "G27 L5" in ss.text_table(d)
+
+
+def test_gps_blocks_from_the_page_kept(tmp_path):
+    assert ss.gps_blocks(str(tmp_path)) == {}
+    (tmp_path / "gps.html").write_text("<html>nothing</html>", encoding="utf-8")
+    assert ss.gps_blocks(str(tmp_path)) == {}
+    (tmp_path / "gps.html").write_text(_page("navcen_gps_constellation.html"), encoding="utf-8")
+    b = ss.gps_blocks(str(tmp_path))
+    assert len(b) == 32 and set(b.values()) == {"IIR", "IIR-M", "IIF", "III"}
+    assert b[16] == "IIR" and b[7] == "IIR-M" and b[8] == "IIF" and b[4] == "III"

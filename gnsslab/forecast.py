@@ -7,8 +7,8 @@ satellites, with one clock per constellation as in the position fix.
 
 What the almanac cannot say: whether a signal gets through walls and trees – that is learned
 from the own runs (skyview.py) – and which signals a
-satellite sends. Older GPS satellites send no L5 or L2C, so for these bands the numbers are an
-upper limit.
+satellite sends. For GPS L2C and L5 that follows from the block (satstatus.gps_blocks, known once
+the status pages were fetched); without it the numbers for these signals are an upper limit.
 """
 
 from __future__ import annotations
@@ -48,6 +48,21 @@ def name(sid: int, a: dict) -> str:
     return f"{ {'gps': 'G', 'galileo': 'E', 'beidou': 'C'}[a['system']]}{int(a['prn']):02d}"
 
 
+#: GPS blocks without the signal; a block not named here (newer ones) sends it
+WITHOUT = {"l2c": ("II", "IIA", "IIR"), "l5": ("II", "IIA", "IIR", "IIR-M")}
+BDS3 = range(19, 59)            # B1C, B2a and B2b come from these only; B1I and B3I from all
+
+
+def sends(a: dict, systems: Sequence[str], blocks: Optional[Dict[int, str]] = None) -> bool:
+    """Does the satellite of this almanac send one of the signals? Unknown counts as yes."""
+    if a["system"] == "gps":
+        block = (blocks or {}).get(int(a["prn"]))
+        return any(s == "gps" or s in WITHOUT and block not in WITHOUT[s] for s in systems)
+    if a["system"] == "beidou":
+        return bool({"b1i", "b3i"} & set(systems)) or int(a["prn"]) in BDS3
+    return True
+
+
 def in_sector(az: float, sector: Optional[Tuple[float, float]]) -> bool:
     """Azimuth clockwise from the first to the second limit; (300, 60) goes over north."""
     if sector is None or abs(sector[1] - sector[0]) >= 360:
@@ -80,8 +95,10 @@ def pdop(views: Sequence[Tuple[str, float, float]]) -> float:
 
 def forecast(almanacs: Dict[int, dict], ecef: np.ndarray, start: dt.datetime, hours: float = 24.0,
              step_min: float = 10.0, systems: Sequence[str] = ("gps",), mask_deg: float = 10.0,
-             sector: Optional[Tuple[float, float]] = None, view=None) -> List[Moment]:
-    """view: a skyview.SkyView – only directions the own antenna has received from."""
+             sector: Optional[Tuple[float, float]] = None, view=None,
+             blocks: Optional[Dict[int, str]] = None) -> List[Moment]:
+    """view: a skyview.SkyView – only directions the own antenna has received from.
+    blocks: GPS blocks by PRN (satstatus.gps_blocks), for L5 and L2C."""
     from .position import azimuth_elevation
     if hours <= 0 or step_min <= 0:
         raise ValueError("hours and step must be greater than 0")
@@ -92,7 +109,7 @@ def forecast(almanacs: Dict[int, dict], ecef: np.ndarray, start: dt.datetime, ho
         t, views = gps_time(m.time), {}
         for sid, a in almanacs.items():
             if a.get("system") not in kinds or a.get("health") or a.get("week") is None \
-                    or abs(t - alm_mod.t_ref(a)) > MAX_AGE_S:
+                    or abs(t - alm_mod.t_ref(a)) > MAX_AGE_S or not sends(a, systems, blocks):
                 continue
             az, el = azimuth_elevation(ecef, alm_mod.position(a, t))
             if el < mask_deg:
@@ -110,11 +127,28 @@ def forecast(almanacs: Dict[int, dict], ecef: np.ndarray, start: dt.datetime, ho
     return out
 
 
-def usable(almanacs: Dict[int, dict], when: dt.datetime, systems: Sequence[str]) -> int:
-    """How many almanacs of these systems are fresh enough."""
+def usable(almanacs: Dict[int, dict], when: dt.datetime, systems: Sequence[str],
+           blocks: Optional[Dict[int, str]] = None) -> int:
+    """How many almanacs of satellites with these signals are fresh enough."""
     kinds, t = constellations(systems), gps_time(when)
     return sum(a.get("system") in kinds and a.get("week") is not None
-               and abs(t - alm_mod.t_ref(a)) <= MAX_AGE_S for a in almanacs.values())
+               and abs(t - alm_mod.t_ref(a)) <= MAX_AGE_S and sends(a, systems, blocks)
+               for a in almanacs.values())
+
+
+def signal_notes(systems: Sequence[str], blocks: Dict[int, str], ephemerides: Dict[int, dict]
+                 ) -> List[str]:
+    """What else to know about L5 and L2C."""
+    from . import position as po
+    out = []
+    if {"l5", "l2c"} & set(systems) and not blocks:
+        out.append("older GPS satellites send no L5 or L2C – fewer than listed are usable; "
+                   "which ones is known after \"gnsslab satstatus\" (internet, once)")
+    l5 = [e.get("health", 0) for i, e in ephemerides.items() if po.is_l5(i)]
+    if "l5" in systems and l5 and all(l5):
+        out.append(f"all {len(l5)} GPS satellites received on L5 so far flag it as not usable: "
+                   "they do not count for the position")
+    return out
 
 
 def windows(moments: Sequence[Moment], limit: float) -> List[Tuple[Moment, Moment, Moment]]:

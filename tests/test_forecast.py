@@ -271,3 +271,90 @@ def test_cli_and_tab_learn(tmp_path, monkeypatch, capsys):
     assert not t.learned.isEnabled() and sum(len(m.seen) for m in t.moments) == free
     w.close()
     app.processEvents()
+
+
+def test_only_satellites_that_send_the_signal():
+    """GPS L2C from IIR-M, L5 from IIF; BeiDou-2 and the GEOs send neither B1C nor B2a."""
+    alm = constellation()
+    blocks = {p: ("IIR", "IIR-M", "IIF", "III")[p % 4] for p in range(1, 21)}     # 21–24 unknown
+
+    def seen(systems, **kw):
+        return {k for m in fc.forecast(alm, PLACE, START, 24, 30, systems, 5, **kw) for k in m.seen}
+    every = {f"G{p:02d}" for p in range(1, 25)}
+    assert seen(["gps"], blocks=blocks) == seen(["gps", "l5"], blocks=blocks) == every
+    assert seen(["l5"]) == every                              # blocks not known: upper limit
+    assert seen(["l2c"], blocks=blocks) == {f"G{p:02d}" for p in range(1, 25)
+                                            if blocks.get(p) != "IIR"}
+    assert seen(["l5"], blocks=blocks) == {f"G{p:02d}" for p in range(1, 25)
+                                           if blocks.get(p) not in ("IIR", "IIR-M")}
+    assert fc.usable(alm, START, ["l5"], blocks) == 14
+    for prn, b1c in ((6, False), (19, True), (46, True), (60, False)):
+        a = {"system": "beidou", "prn": prn}
+        assert fc.sends(a, ["beidou"]) == fc.sends(a, ["b2a"]) == b1c and fc.sends(a, ["b1i"])
+
+
+def test_notes_on_l5_and_l2c():
+    bad, good = {po.L5_ID + 3: {"health": 1}}, {po.L5_ID + 3: {"health": 0}}
+    assert fc.signal_notes(["gps", "e5a"], {}, bad) == []
+    assert "satstatus" in fc.signal_notes(["l2c"], {}, bad)[0]
+    assert fc.signal_notes(["l2c"], {3: "IIF"}, bad) == []
+    assert "not usable" in fc.signal_notes(["l5"], {3: "IIF"}, bad)[0]
+    assert fc.signal_notes(["l5"], {3: "IIF"}, {**bad, po.L5_ID + 4: {"health": 0}}) == []
+    assert fc.signal_notes(["l5"], {3: "IIF"}, good) == []
+
+
+def test_learn_after_a_live_run(tmp_path):
+    from types import SimpleNamespace
+    from gnsslab import skyview
+    alm, path = constellation(), str(tmp_path / "v.json")
+    z = run_result(alm, START)
+    week = int(fc.gps_time(START) // 604800)
+    rx = SimpleNamespace(
+        solutions=[SimpleNamespace(t_gps=e["t_gps"], ecef=e["ecef"], sats=e["satellites"])
+                   for e in z["epochs"]],
+        _fix_week=lambda: week, almanac=SimpleNamespace(items=alm),
+        cache=SimpleNamespace(ephemerides={}))
+    assert skyview.after_run(rx, path) == "" and not skyview.SkyView(path)     # off as delivered
+    v = skyview.SkyView(path)
+    v.auto = True
+    v.save()
+    assert "learned from this run" in skyview.after_run(rx, path)
+    v = skyview.SkyView(path)
+    assert v.auto and len(v.runs) == 1
+    assert v.learn(z, alm) == 0                               # its saved result is the same run
+    assert skyview.after_run(rx, path) == ""
+    v.forget()
+    assert skyview.SkyView(path).auto and not skyview.SkyView(path)
+    rx.solutions = rx.solutions[:10]
+    assert "nothing learned" in skyview.after_run(rx, path)
+
+
+def test_tab_6_teaches_tab_8(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from types import SimpleNamespace
+    from PySide6 import QtCore, QtWidgets
+    from gnsslab import skyview
+    from gnsslab.gui import MainWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    t, asked = w.sky_tab, []
+    assert not t.auto_action.isChecked()
+    t.auto_action.trigger()
+    assert skyview.SkyView(skyview.default_path()).auto and t.view.auto
+
+    def learned(rx):
+        asked.append(rx)
+        v = skyview.SkyView(skyview.default_path())
+        v.cells, v.runs = {(200, 30): [5, 5]}, ["a run"]
+        v.save()
+        return "view of the antenna: learned"
+    monkeypatch.setattr(skyview, "after_run", learned)
+    for from_hackrf in (False, True):                       # a replay teaches nothing
+        w.live_tab.worker, w.live_tab._from_hackrf = SimpleNamespace(rx="rx"), from_hackrf
+        w.live_tab._finished()
+        assert asked == ["rx"] * from_hackrf and t.learned.isEnabled() == from_hackrf
+    t.auto_action.trigger()
+    v = skyview.SkyView(skyview.default_path())
+    assert not v.auto and len(v.runs) == 1
+    w.close()
+    app.processEvents()

@@ -53,6 +53,13 @@ def _orbit_id(sid: int) -> Optional[Tuple[str, int]]:
     return kind, po.sat_id(kind, int(po.sat_label(sid).split()[0].lstrip("GEC")))
 
 
+def _absolute(result: dict):
+    """Function: seconds of the week of a position → GPS seconds since the epoch. The date of
+    the summary may lie anywhere in the run."""
+    about = fc.gps_time(_utc(result["summary"]["utc"]))
+    return lambda tow: about + (tow - about + WEEK_S / 2) % WEEK_S - WEEK_S / 2
+
+
 def observations(result: dict, almanacs: Dict[int, dict], unhealthy: Set[int] = frozenset()
                  ) -> List[Tuple[float, float, bool]]:
     """(azimuth, elevation, received) of every satellite that was up, per five minutes."""
@@ -60,12 +67,7 @@ def observations(result: dict, almanacs: Dict[int, dict], unhealthy: Set[int] = 
     epochs = result.get("epochs") or []
     if len(epochs) < MIN_EPOCHS:
         raise ValueError(f"fewer than {MIN_EPOCHS} positions")
-    # the date of the summary may lie at the end of the run: with it the seconds of the week
-    # of each position become an absolute time
-    about = fc.gps_time(_utc(result["summary"]["utc"]))
-
-    def absolute(tow):
-        return about + (tow - about + WEEK_S / 2) % WEEK_S - WEEK_S / 2
+    absolute = _absolute(result)
     spans: Dict[int, Set[int]] = {}
     kinds = set()
     first = absolute(epochs[0]["t_gps"])
@@ -106,6 +108,7 @@ class SkyView:
         self.path = path
         self.cells: Dict[Tuple[int, int], List[int]] = {}      # (azimuth, elevation): received, up
         self.runs: List[str] = []
+        self.auto = False                                      # learn after every live run
         self._table = None
         if path and os.path.exists(path):
             try:
@@ -114,6 +117,7 @@ class SkyView:
                 self.cells = {tuple(map(int, k.split(","))): [int(v[0]), int(v[1])]
                               for k, v in d["cells"].items()}
                 self.runs = [str(r) for r in d["runs"]]
+                self.auto = bool(d.get("auto"))
             except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
                 self.cells, self.runs = {}, []
 
@@ -128,8 +132,8 @@ class SkyView:
               unhealthy: Set[int] = frozenset()) -> int:
         """Add a run; the number of counts, 0 if it is already in (ValueError: unusable)."""
         try:
-            e = result["epochs"]
-            run = f"{result['summary']['utc']} {e[0]['t_gps']:.0f}"
+            start = _absolute(result)(result["epochs"][0]["t_gps"])
+            run = (fc.GPS_EPOCH + dt.timedelta(seconds=round(start))).strftime("%Y-%m-%d %H:%M:%S GPS")
             if run in self.runs:
                 return 0
             obs = observations(result, almanacs, unhealthy)
@@ -166,12 +170,14 @@ class SkyView:
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"cells": {f"{a},{e}": v for (a, e), v in sorted(self.cells.items())},
-                       "runs": self.runs}, fh, indent=1)
+                       "runs": self.runs, "auto": self.auto}, fh, indent=1)
         os.replace(tmp, self.path)
 
     def forget(self) -> None:
         self.cells, self.runs, self._table = {}, [], None
-        if self.path and os.path.exists(self.path):
+        if self.auto:
+            self.save()                                        # the next run starts a new view
+        elif self.path and os.path.exists(self.path):
             os.remove(self.path)
 
 
@@ -188,3 +194,22 @@ def learn_files(view: SkyView, paths: Sequence[str], cache) -> List[str]:
             out.append(f"{p}: not used – {e}")
     view.save()
     return out
+
+
+def after_run(rx, path: Optional[str] = None) -> str:
+    """Learn from a live receiver that has just stopped, if switched on; a line of text or ""."""
+    from . import navigation as nav
+    view = SkyView(path or default_path())
+    sols, week = list(rx.solutions), rx._fix_week()
+    if not view.auto or not sols or week is None:
+        return ""
+    # leap seconds as in _utc/gps_time: only the week of the date matters
+    result = {"summary": {"utc": nav.gps_time_text(week, sols[-1].t_gps - 18).replace("GPS", "UTC")},
+              "epochs": [{"t_gps": s.t_gps, "ecef": s.ecef, "satellites": s.sats} for s in sols]}
+    try:
+        n = view.learn(result, rx.almanac.items,
+                       {k for k, e in rx.cache.ephemerides.items() if e.get("health")})
+        view.save()
+    except (ValueError, OSError) as e:
+        return f"view of the antenna: nothing learned from this run – {e}"
+    return f"view of the antenna: learned from this run ({n} counts, {view.origin})" if n else ""

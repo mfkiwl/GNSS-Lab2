@@ -2296,6 +2296,10 @@ def cmd_live(args):
         print()
         for line in rx.guard.summary_lines():
             print(line)
+    if not args.file:
+        from . import skyview
+        if learned := skyview.after_run(rx):
+            print("\n" + learned[0].upper() + learned[1:])
     zz = z["summary"]
     if not zz:
         print("No position determined. " + (z["note"] or ""))
@@ -2587,7 +2591,7 @@ def _sector(text: str) -> tuple:
 def cmd_sky(args):
     """Sky forecast from the stored almanacs."""
     import datetime as dt
-    from . import forecast as fc, live, position as po, skyview
+    from . import forecast as fc, live, position as po, satstatus, skyview
     systems = {"both": "gps+galileo", "all": "gps+galileo+beidou"}.get(args.system, args.system)
     try:
         systems = systems.lower().split("+")
@@ -2599,20 +2603,24 @@ def cmd_sky(args):
         sys.exit("--hours and --step must be greater than 0")
     now = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
     cache = live.EphemerisCache(args.cache or live.default_cache_path())
-    alm = cache.almanacs
+    alm, blocks = cache.almanacs, satstatus.gps_blocks()
     view = skyview.SkyView(args.view_file or skyview.default_path())
     if args.learn:
         for line in skyview.learn_files(view, args.learn, cache):
             print(line)
         print(f"View of the antenna: {view.origin}\n")
-    elif args.view and not view:
+    if args.auto_learn:
+        view.auto = args.auto_learn == "on"
+        view.save()
+        print(f"Learning after every live run: {args.auto_learn}\n")
+    if args.view and not view:
         sys.exit("No view learned yet: gnsslab sky --learn RESULT.json … (from gnsslab live --json)")
-    n = fc.usable(alm, now, systems)
+    n = fc.usable(alm, now, systems, blocks)
     if not n:
         sys.exit("No almanacs of these systems from the last 14 days – they come with live runs "
                  "(gnsslab live; GPS takes up to 12.5 minutes).")
     ms = fc.forecast(alm, po.lla_to_ecef(f["lat"], f["lon"], 0.0), now, args.hours, args.step,
-                     systems, args.mask, args.azimuth, view if args.view or args.learn else None)
+                     systems, args.mask, args.azimuth, view if args.view or args.learn else None, blocks)
     where = f", azimuth {args.azimuth[0]:g}–{args.azimuth[1]:g}°" if args.azimuth else ""
     if view and (args.view or args.learn):
         where += f", view learned from {view.origin}"
@@ -2630,8 +2638,8 @@ def cmd_sky(args):
         c = w[2]
         print(f"  {fc.span_text(w, '%d %b ')}, best "
               f"{c.time.astimezone():%H:%M} (PDOP {c.pdop:.1f}, {len(c.seen)} satellites)")
-    if {"l5", "l2c"} & set(systems):
-        print("  note: older GPS satellites send no L5 or L2C – fewer than listed are usable")
+    for note in fc.signal_notes(systems, blocks, cache.ephemerides):
+        print("  note: " + note)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
             json.dump([fc.as_dict(m) for m in ms], fh, indent=1)
@@ -3451,6 +3459,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--learn", nargs="+", metavar="JSON",
                    help="learn the view of the antenna from results of own live runs "
                         "(gnsslab live --json), then use it")
+    p.add_argument("--auto-learn", choices=("on", "off"),
+                   help="learn after every live run (command line and tab 6); stays as set")
     p.add_argument("--view", action="store_true", help="only directions of the learned view")
     p.add_argument("--view-file", metavar="JSON", help="learned view (default: data folder)")
     p.add_argument("--cache", metavar="JSON", help="almanacs (default: data folder)")

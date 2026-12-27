@@ -136,7 +136,8 @@ def parse_navcen(page: str, now: Optional[float] = None) -> Dict[str, dict]:
         typ = cells.get("nanu-type", "").upper()
         subj = cells.get("nanu-subject", "")
         rec = {"status": USABLE, "type": typ or None, "subject": subj or None,
-               "start": None, "end": None}
+               "start": None, "end": None,
+               "block": cells.get("gps-con-block-type") or None}
         year = None
         m = re.search(r"(\d{4})\s*$", cells.get("nanu-outage-start-date", ""))
         if m:
@@ -209,6 +210,17 @@ def fetch_page(url: str, timeout: float = 30.0) -> str:
 def default_dir() -> str:
     from .appdir import data_dir
     return os.path.join(data_dir(), "satstatus")
+
+
+def gps_blocks(cache: Optional[str] = None) -> Dict[int, str]:
+    """{PRN: "IIR-M"} from the page of NAVCEN kept by the last query, whatever its age: the
+    block changes only when a satellite is replaced. No query here; {} without a page."""
+    try:
+        with open(os.path.join(cache or default_dir(), "gps.html"), encoding="utf-8") as fh:
+            recs = parse_navcen(fh.read())
+    except (OSError, ValueError, FetchError):
+        return {}
+    return {int(k[1:]): r["block"] for k, r in recs.items() if r["block"]}
 
 
 def operator_status(systems=("gps", "galileo"), cache: Optional[str] = None,

@@ -13,12 +13,15 @@ from . import forecast as fc
 from . import gui as g
 from . import live
 from . import position as po
+from . import satstatus
 from . import skyview
 
 CHOICES = (("GPS + Galileo + BeiDou", ("gps", "galileo", "beidou")), ("GPS", ("gps",)),
            ("Galileo", ("galileo",)), ("BeiDou", ("beidou",)), ("GLONASS (G1, G2)", ("glonass",)),
            ("GPS + Galileo", ("gps", "galileo")),
-           ("All four", ("gps", "galileo", "beidou", "glonass")))
+           ("All four", ("gps", "galileo", "beidou", "glonass")),
+           ("L5 band: E5a + B2a", ("e5a", "b2a")), ("GPS L2C", ("l2c",)),
+           ("BeiDou B1I or B3I", ("b1i",)))          # new entries only at the end (stored index)
 GOOD_PDOP = 6.0
 PDOP_SHOWN = 15.0
 STEP_MIN = 10.0
@@ -56,6 +59,9 @@ class SkyTab(QtWidgets.QWidget):
         self.learn_button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
         menu = QtWidgets.QMenu(self.learn_button)
         menu.addAction("From results of live runs…", self._choose_runs)
+        self.auto_action = menu.addAction("After every live run in tab 6")
+        self.auto_action.setCheckable(True)
+        self.auto_action.triggered.connect(self._auto)
         self.forget_action = menu.addAction("Forget the learned view", self._forget)
         self.learn_button.setMenu(menu)
         self.view = skyview.SkyView(skyview.default_path())
@@ -129,7 +135,20 @@ class SkyTab(QtWidgets.QWidget):
         if not self.moments:
             self.calculate()
 
+    def _auto(self, on: bool):
+        self.view = skyview.SkyView(self.view.path)            # a live run may have added to it
+        self.view.auto = on
+        self.view.save()
+        self._view_changed()
+
+    def reload_view(self):
+        self.view = skyview.SkyView(self.view.path)
+        self._view_changed()
+        if self.moments and self.learned.isChecked():
+            self.calculate()
+
     def _view_changed(self):
+        self.auto_action.setChecked(self.view.auto)
         self.learned.setEnabled(bool(self.view))
         self.forget_action.setEnabled(bool(self.view))
         if not self.view:
@@ -197,9 +216,10 @@ class SkyTab(QtWidgets.QWidget):
             self.label.setText("Enter the reference locator in tab 5 (e.g. JO31jf) – the forecast "
                                "needs a rough place.")
             return
-        almanacs = live.EphemerisCache(live.default_cache_path()).almanacs
+        cache, blocks = live.EphemerisCache(live.default_cache_path()), satstatus.gps_blocks()
+        almanacs = cache.almanacs
         now = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
-        n = fc.usable(almanacs, now, systems)
+        n = fc.usable(almanacs, now, systems, blocks)
         if not n:
             self.label.setText("No almanacs of these systems from the last 14 days. They come with "
                                "live runs in tab 6 (GPS takes up to 12.5 minutes).")
@@ -207,8 +227,10 @@ class SkyTab(QtWidgets.QWidget):
         self.moments = fc.forecast(almanacs, po.lla_to_ecef(f["lat"], f["lon"], 0.0), now,
                                    self.hours.value(), STEP_MIN, systems, self.mask.value(),
                                    (self.az0.value(), self.az1.value()),
-                                   self.view if self.learned.isChecked() else None)
+                                   self.view if self.learned.isChecked() else None, blocks)
         self._draw(n)
+        for note in fc.signal_notes(systems, blocks, cache.ephemerides):
+            self.label.setText(f"{self.label.text()}. Note: {note}")
 
     def _draw(self, n: int):
         t = np.array([m.time.timestamp() for m in self.moments])

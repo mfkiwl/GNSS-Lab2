@@ -121,7 +121,8 @@ Tab 8 · Sky forecast (or `gnsslab sky`) shows the satellites and the geometry o
 hours, calculated from the almanacs of earlier live runs, without internet. Behind a window
 enter the part of the sky it faces, e.g. azimuth 180° to 360° for the west: GPS, Galileo and
 BeiDou together nearly always have enough satellites there, GLONASS alone often only for some
-minutes. Older GPS satellites send no L5 or L2C, that is not considered.
+minutes. For GPS L2C and L5 only satellites of the blocks that send them are listed
+(NAVCEN's table; run `gnsslab satstatus` once), for B1C and B2a only BeiDou-3.
 
 Better than an azimuth range: let it learn the view from your own live runs, walls and trees
 included – `gnsslab sky --learn RESULT.json …` with the files of `gnsslab live --json`, or
@@ -129,7 +130,8 @@ included – `gnsslab sky --learn RESULT.json …` with the files of `gnsslab li
 compares which satellites were up with those used in the position. A few hours spread over the
 day are needed; a direction no satellite has stood in counts as free. A satellite may also be
 missing because all channels were taken, so the view is rather too narrow than too wide. Only
-counts per direction are kept, no position. After moving the antenna: *Forget the learned view*.
+counts per direction are kept, no position. `gnsslab sky --auto-learn on` or *Learn* → *After
+every live run in tab 6* adds each further run by itself (not replays). After moving the antenna: *Forget the learned view*.
 
 ### Which gain settings make sense?
 

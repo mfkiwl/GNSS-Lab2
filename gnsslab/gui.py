@@ -3266,6 +3266,7 @@ class LiveTab(QtWidgets.QWidget):
                 QtWidgets.QMessageBox.warning(self, "GNSS-Lab", str(ex))
                 return
         self._two = second
+        self._from_hackrf = kind == 0
         rx = live.LiveReceiver(source, lp)
         if kind == 0:                            # stage 20: also if tab 7 starts later
             rx.own_aircraft = m.aircraft_tab.own_data
@@ -3296,7 +3297,12 @@ class LiveTab(QtWidgets.QWidget):
                 self.worker.wait(8000)
 
     def _finished(self):
-        self.worker = None
+        rx, self.worker = self.worker.rx if self.worker is not None else None, None
+        if rx is not None and self._from_hackrf:
+            from . import skyview
+            if learned := skyview.after_run(rx):
+                self.main.log("  " + learned)
+                self.main.sky_tab.reload_view()
         self.button.setText("Start")
         self.source.setEnabled(True)
         self.systems.setEnabled(True)
