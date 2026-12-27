@@ -474,6 +474,11 @@ class ChannelTracker:
         if status:
             self.status = status
 
+    def _exact_frequency(self, i: int, t_run: float) -> Optional[float]:
+        """Frequency for the start of the PLL from the prompts so far (i: the last one) [Hz];
+        None: the one of the FLL is good enough; 0.0: not seen yet, go on with the FLL."""
+        return None
+
     def _boundary(self, hist: np.ndarray) -> Optional[int]:
         return bit_boundary_from_transitions(hist)
 
@@ -698,7 +703,13 @@ class ChannelTracker:
                             begin_pilot = found[0]
                 # determine the bit boundary as soon as there are enough statistics
                 if mode == MODE_FLL and t_run >= par.settle_time + par.bitsync_ms / 1000:
-                    bit_boundary = self._boundary(hist)
+                    f_exact = self._exact_frequency(i, t_run)
+                    if f_exact is None:
+                        bit_boundary = self._boundary(hist)
+                    elif f_exact:
+                        bit_boundary = self._boundary(hist)
+                        vel = f_carrier = f_exact
+                        f_code = F_CHIP * (1 + vel / F_L1)
                     if bit_boundary is None and t_run >= par.settle_time + par.bitsync_max_ms / 1000:
                         self.status = f"lost after {t_run:.1f} s (no bit boundary – no signal?)"
                         self.k = k + 1

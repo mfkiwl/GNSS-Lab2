@@ -2,6 +2,7 @@
 (BDS-SIS-ICD-B2b-1.0): codes, messages, tracking, position."""
 
 import numpy as np
+import pytest
 
 from gnsslab import (acquisition as acq, b2b, bcnav1, bcnav3, e5b, inav, iq, navigation as nav,
                      position as po, signalgen as sg, tracking as tk)
@@ -340,3 +341,32 @@ def test_filter_keeps_the_bias_when_the_clock_reference_changes():
         for s in (1.0, 2.0, 3.0):
             est.epoch(ch, s, 1.07)
     assert est.isb_b2b == 12.0
+
+
+@pytest.mark.parametrize("cn0, seed", ((32.0, 1), (32.0, 2), (30.0, 3)))
+def test_weak_b2b_is_held(tmp_path, cn0, seed):
+    """At 32 dB-Hz the PLL was lost in 11 of 12 cases: the FLL, noisy from ms to ms, gave a
+    wrong start and disturbed it (27 Dec 2026). Now the squared prompts of the first second
+    give the frequency."""
+    fs, dur, fd, sigma = 8e6, 6.0, 1500.0, 20.0
+    rng = np.random.default_rng(seed)
+    code = b2b.code(25).astype(np.float32)
+    symbols = rng.integers(0, 2, int(dur * 1000) + 20) * 2 - 1
+    n, block = int(dur * fs), int(fs / 2)
+    path = str(tmp_path / "weak.bin")
+    with open(path, "wb") as fh:
+        for begin in range(0, n, block):
+            k = np.arange(begin, begin + block, dtype=np.float64)
+            chip = (k * b2b.F_CHIP * (1 + fd / b2b.F_B2B) / fs).astype(np.int64)
+            s = np.sqrt(10 ** (cn0 / 10) * 2 * sigma ** 2 / fs) * code[chip % code.size] \
+                * symbols[chip // code.size] * np.exp(2j * np.pi * (fd * k / fs % 1.0))
+            y = np.stack([s.real, s.imag], 1) + rng.normal(0, sigma, (block, 2))
+            np.clip(np.round(y), -127, 127).astype(np.int8).tofile(fh)
+    start = tk.ChannelStart(prn=25, doppler=fd + 20.0, code_start_sample=0.0, system="b2b")
+    tr = tk.track_channel(path, start, tk.TrackParams(fs=fs))
+    assert tr.status == "tracking"
+    f = tr.data["f_carrier"][3000:]
+    assert abs(f.mean() - fd) < 0.5 and f.std() < 4.0
+    m = min(len(tr.data["ip"]), symbols.size)
+    right = np.mean(np.sign(tr.data["ip"][3000:m]) == symbols[3000:m])
+    assert max(right, 1 - right) > 0.88

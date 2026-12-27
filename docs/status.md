@@ -36,7 +36,7 @@ written to files, never transmitted.
 | l5 | Galileo E5a (F/NAV) | ✅ | ✅ | ✅ | ✅ | public FGI recording: 9 ephemerides in 120 s, position with B2a 0.1 m spread, PDOP 1.1. Own recording at a window (17 Dec 2026, SPK6618H): 4 satellites, 38–43 dB-Hz; position with 3 E5a and 4 B2a, residuals 0.8 m. Live with the HackRF (18 Dec 2026, 10 min): 3 E5a and 3–4 B2a, 362 positions, residuals 0.4 m, first position after 46 s |
 | l5 | BeiDou B2a (B-CNAV2) | ✅ | ✅ | ✅ | ✅ | public FGI recording: 9 ephemerides, BDGIM, GPS − UTC. Own recording at a window (17 Dec 2026, SPK6618H): 4 satellites, 33–38 dB-Hz, all in the position |
 | e5b (1207.14 MHz, 10/20 MS/s) | Galileo E5b (I/NAV) | ✅ | 🧪 | ✅ | 🧪 | own recording at a window (19 Dec 2026, SPK6618H): 5 satellites, 30–40 dB-Hz, 4 ephemerides; position with 4 B2b, residuals 0.5 m. Live with the HackRF (10 min): 4 E5b and 3 B2b, 502 positions, no gap, first position after 98 s |
-| e5b | BeiDou B2b (B-CNAV3) | ✅ | 🧪 | ✅ | 🧪 | same recording: 5 satellites, 32–44 dB-Hz, 4 ephemerides; below 35 dB-Hz many frames are lost |
+| e5b | BeiDou B2b (B-CNAV3) | ✅ | 🧪 | ✅ | 🧪 | same recording: 5 satellites, 32–44 dB-Hz, all 5 ephemerides and 98 % of the frames since weak ones are held (27 Dec 2026) |
 | e5b | BeiDou PPP-B2b (GEOs) | 🧪 | 🧪 | 🧪 | – | stage 18: GEO codes, frames, message types 1–7, corrections applied in a position (`gnsslab pppb2b`, `pos --pppb2b`) – synthetic only: from here only C60 rises above the horizon (1.7°), none found in the real E5b recording |
 | e5b | BeiDou B2I | – | – | – | – | band plan only |
 | l2 (1227.60 MHz, 4 MS/s) | GPS L2C (CNAV) | ✅ (partly) | 🧪 | ✅ (partly) | 🧪 | own recording at a window (20 Dec 2026, SPK6618H): 3 satellites, 26–35 dB-Hz, all messages and ephemerides, ranges within 3 m. Live with the HackRF (10 min, 20 Dec): 4 satellites, 128 positions, PDOP 7, error about 23 m; second run (21 Dec): 7 satellites, PDOP 2.8, 544 positions from 56 s, 8.5 m horizontally (median) against the L5 band. Synthetic: 6 satellites, position within a few metres, a cut of 5.5 ms bridged in 1 s (stage 15) |
@@ -130,7 +130,8 @@ recordings work too.
   frame (recording). E5b is now followed on its
   pilot and holds satellites down to about 26 dB-Hz (recording); live four
   satellites of 29–36 dB-Hz were held for 9 minutes. Open:
-  the B2b loop loses the weakest ones.
+  the B2b loop lost the weakest ones; since 27 December 2026 it holds 32 dB-Hz in the
+  recording and 30 dB-Hz with artificial signals, not yet seen live.
 * **GLONASS G2 (stage 21):** recording with real signals and live run done (26 December 2026);
   a live position is open, it needs a fourth satellite.
 * **Other bands:** BeiDou B2I – band plan only, processing is a future stage.

@@ -117,7 +117,9 @@ The bands with a pilot, the last 8 of 12 s, at 300, 1500 and −3000 Hz (44, 40 
 | L2C (4 MS/s) | 5.2…5.3 → 4.1…4.3 % | ≤ 0.02 dB | 1.11 → 1.14 m |
 
 The mean code phase differs by less than 0.1 m here too, and the pilot is found after the same time.
-B2b and B3I (no pilot) lose up to 0.13 dB with the wider limit.
+B2b and B3I (no pilot) lose up to 0.13 dB with the wider limit. One run of B2b at 35 dB-Hz had shown a
+frequency scatter of 2.41 instead of 2.05 Hz; over 90 noise sequences it is 3 % more in the mean (±1 %),
+the single runs lie between −14 and +36 %. That one was chance.
 
 Real L2C signals: in 100 s of the recording of 21 December (4 satellites) the tracking took 28 and 24 % less computing in two
 comparisons, with 47 and 48 positions instead of 47. A live run with L2C on 26 December held the strong satellites for ten minutes

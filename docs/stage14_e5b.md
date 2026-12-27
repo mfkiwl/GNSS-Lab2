@@ -56,7 +56,8 @@ B2b_I of the BeiDou-3 MEO and IGSO satellites: 10230 chips at 10.23 Mchip/s,
   table 5-1.
 - **One symbol per code period** and no secondary code. The PLL therefore
   integrates over 1 ms only, less than for any other signal of this band or
-  the L5 band: weak satellites are lost earlier.
+  the L5 band: weak satellites are lost earlier (below about 28 dB-Hz, see "Weak B2b
+  satellites are held").
 - **Frames** of 1 s: 16 symbols preamble (0xEB90), 6 symbols PRN, 6 reserved,
   972 symbols of a 64-ary LDPC(162,81) code; 486 message bits with CRC-24Q.
   The encoding example of the ICD is reproduced bit for bit.
@@ -130,6 +131,38 @@ tracking was evaluated up to there.
   came through, since every type is repeated every few seconds.
 - The B2b satellites also send message types 1 and 4, which the ICD of 2020
   does not describe. They are counted, but not read.
+
+### Weak B2b satellites are held (27 December 2026)
+
+Down to 30 dB-Hz it was not the signal that was too weak, but the control loop:
+
+- The FLL compares the phase from one period (1 ms) to the next. For weak signals that is almost
+  only noise, so the PLL began with a wrong frequency.
+- The FLL also assisted the running PLL. With blocks of 1 ms this disturbed more than it helped.
+
+Now the PLL starts with a frequency from the whole first second: squared, the prompts lose the unknown
+symbols, and a pure tone at twice the frequency is left (seen from 14 times the mean power on; noise
+alone exceeds 13.1 in one of 1000 cases). Until it is seen the FLL goes on, at most 3 s. The assistance of the FLL
+is off for B2b. Other signals are unchanged: they have a pilot or longer blocks.
+
+Artificial signals, 12 s, 12 runs each (Doppler +300 and −3000 Hz, start 20 Hz off), held to the end:
+
+| C/N0 | before | now |
+|---|---|---|
+| 32 dB-Hz | 1 of 12 | 12 of 12 |
+| 30 dB-Hz | 0 of 12 | 12 of 12 |
+| 28 dB-Hz | – | 7 of 12 |
+| 26 dB-Hz, and noise only | – | 0 of 12 |
+
+The real recording of 19 December from the same start values, up to its gap at 112 s:
+
+| Satellite | C/N0 [dB-Hz] | held, before → now | Frames, before → now |
+|---|---|---|---|
+| C39 | 31.8 | 4.4 s → to the gap | 3 → 106 |
+| C40 | 34.2 | 91 s → to the gap | 89 → 106 |
+| C29, C30, C36 | 34–44 | to the gap | 108, 108, 109 → 107, 107, 108 (first frame one second later) |
+
+Not yet seen in a live run.
 
 ### Weak B2b satellites: smoothed carrier phase
 
