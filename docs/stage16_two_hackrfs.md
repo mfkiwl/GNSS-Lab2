@@ -1082,9 +1082,10 @@ antenna were computed from residuals and position, then one zenith delay per run
   section, and those of the 14 runs above, are 2.2 m larger than stated. Evaluated again with the
   measured height, 17 runs including three newer ones with two HackRFs: L1 −7.4 m, L5 band −9.4 m, E5b
   band −4.2 m, two HackRFs −6.6 m, all together −7.2 m (scatter 2.5 m). The fitted zenith delay grows
-  from −2.0 to −3.0 m. Left as causes: the height of the ground (from a map) and
+  from −2.0 to −3.0 m. The height of the ground was confirmed
+  officially afterwards. Left as causes: an error of the program and
   signals that arrive late through the building or by reflection, the latter now more
-  likely. A surveyed reference point would tell them apart.
+  likely.
 
 **Range error by elevation** (28 December 2026). 34 stored live runs; each satellite at the reference position
 against the others of its system between 20 and 60°, means over 5 min:
@@ -1100,8 +1101,11 @@ against the others of its system between 20 and 60°, means over 5 min:
 * **Hardly the ionosphere:** the fit does not grow from L1 to L2C. **Hardly the building alone:** satellites
   below 45° show it too. **Hardly the program:** the public recording from Shanghai gives a height
   2.3 m too high, not too low ([stage 7](stage7_beidou.md); one minute, B1I only).
-* So the height of the ground, read from a map, is the next thing to check, with the official elevation
-  model. Nothing is corrected until then.
+* **The reference is right:** the official height of the ground is the one read from the map, and the height
+  above it is measured. So the computed height really is about 6 m too low at this window, and the
+  cause is open again: the surroundings of the antenna (window, ceiling, reflections) or an error of the program
+  that the one public recording does not show. A run outdoors, at a place of known height, would
+  tell them apart. Nothing is corrected until then.
 * **Other weights do not help.** 20 runs with PDOP up to 7 and known C/N0, position from blocks of 60 s:
 
   | Weighting | Horizontal, mean of the runs | Height, median | Runs better / worse horizontally |

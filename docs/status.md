@@ -137,7 +137,7 @@ recordings work too.
 * **Other bands:** BeiDou B2I – band plan only, processing is a future stage.
 * **Height:** 2 to 7 m too low on average on all bands; by the height measured on
   28 December even 4 to 9 m; the same on all bands and for strong signals; the
-  height of the ground (from a map) is to be checked next, then the building (stage 16, "All bands compared").
+  reference height is confirmed (28 December), a run outdoors is to tell building and program apart (stage 16, "All bands compared").
 * **Second HackRF (stage 16):** two bands at the same time, one position; the
   second stream is tied to the first by the signals (21 December 2026: recordings
   1.2 m instead of 14 m; two live runs of 10 min, the second captured: PDOP
