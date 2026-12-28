@@ -1086,6 +1086,36 @@ antenna were computed from residuals and position, then one zenith delay per run
   signals that arrive late through the building or by reflection, the latter now more
   likely. A surveyed reference point would tell them apart.
 
+**Range error by elevation** (28 December 2026). 34 stored live runs; each satellite at the reference position
+against the others of its system between 20 and 60°, means over 5 min:
+
+| Elevation | below 10° | 10–20° | 20–40° | 40–60° | 60–70° | above 70° |
+|---|---|---|---|---|---|---|
+| Mean error | −1.7 m | −2.2 m | −0.6 m | +0.8 m | +2.6 m | +3.3 m |
+
+* **It is the height, not single satellites.** The error grows steadily with elevation, for strong signals as well as
+  weak ones. A reference that is too high by 6.4 ± 0.7 m would look like that. The same fit gives
+  5.1 m for L1, 5.0 m for L2C, 7.2 m for the L5 band, 9.3 ± 1.8 m for E5b, and 5.4 ± 1.2 m from satellites
+  below 45° alone. A delay too long by 2.8 m at the zenith fits as well.
+* **Hardly the ionosphere:** the fit does not grow from L1 to L2C. **Hardly the building alone:** satellites
+  below 45° show it too. **Hardly the program:** the public recording from Shanghai gives a height
+  2.3 m too high, not too low ([stage 7](stage7_beidou.md); one minute, B1I only).
+* So the height of the ground, read from a map, is the next thing to check, with the official elevation
+  model. Nothing is corrected until then.
+* **Other weights do not help.** 20 runs with PDOP up to 7 and known C/N0, position from blocks of 60 s:
+
+  | Weighting | Horizontal, mean of the runs | Height, median | Runs better / worse horizontally |
+  |---|---|---|---|
+  | **as now (C/N0)** | 5.3 m | −5.8 m | – |
+  | all equal | 5.4 m | −5.3 m | 5 / 9 |
+  | C/N0 counts more | 5.6 m | −5.7 m | 5 / 5 |
+  | half weight above 60° | 5.5 m | −5.4 m | 3 / 4 |
+  | none above 60° | 9.0 m | −4.4 m | 3 / 8 |
+  | none above 60° and below 35 dB-Hz | 7.9 m | −4.2 m | 1 / 6 |
+  | none below 32 dB-Hz | 6.1 m | −5.2 m | 3 / 8 |
+
+  Satellites high above the building are needed for the geometry, even if they are off.
+
 ## Does the ionosphere explain the position error?
 
 No. For three live runs of 22 December 2026 (from 11:02, 13:00 and 15:50 UTC, L2C and

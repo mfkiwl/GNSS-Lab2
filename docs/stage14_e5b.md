@@ -171,7 +171,8 @@ E30 and E34 were held from the first seconds to the end, no signal was dropped, 
 * **C28 arrives late.** It stood at 77 to 80°, above the building. Against the other three B2b satellites its range
   at the reference position was 4 m too long at first, 10 m at the end. Signals that come through the
   building or by reflection would look like that. So a weak satellite that is held is not
-  necessarily a good one for the position.
+  necessarily a good one for the position. Part of it is the height error that all runs show: satellites
+  above 70° seem 3 m too far on average ([stage 16](stage16_two_hackrfs.md#all-bands-compared-26-december-2026)).
 * **Not the whole explanation:** single epochs computed without C28 are up to 11 m too low as well. The
   difference between E5b and B2b drifted by 6 m in 9 minutes, and with three satellites on each side the
   bias between them and the height can hardly be told apart. The L5 run ten minutes later with six of the same
@@ -397,6 +398,6 @@ Galileo or BeiDou.
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
   or less.
-- Height error of the live run of 28 December: weight of weak satellites high above the building, and the
-  bias between E5b and B2b.
+- Height error of the live run of 28 December: the bias between E5b and B2b (weighting high, weak
+  satellites less does not help, see stage 16).
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
