@@ -414,6 +414,7 @@ class ChannelTracker:
     SYSTEM = "gps"
     SYNC_PERIOD = 20                   # code periods per navigation bit
     CODE_LENGTH = CODE_LEN             # chips per code period
+    LOCK_STEP_MS = 1              # false-lock detector: phase between sums over this many ms
     CHIP_RATE = F_CHIP                 # [chips/s]
     CARRIER = F_L1                     # carrier frequency [Hz] (code Doppler aiding)
     SECONDARY: Optional[np.ndarray] = None   # ±1 per code period after the bit start
@@ -481,6 +482,16 @@ class ChannelTracker:
 
     def _boundary(self, hist: np.ndarray) -> Optional[int]:
         return bit_boundary_from_transitions(hist)
+    def _against_start(self, i: int, n: int) -> np.ndarray:
+        """The last n prompts up to i with their phase against the constant frequency of the
+        search (in the middle of every period), whatever the FLL did meanwhile."""
+        d = {key: self.data[key][i + 1 - n:i + 1]
+             for key in ("ip", "qp", "carrier_phase", "f_carrier", "sample")}
+        t = (d["sample"] - d["sample"][0]) / self.par.fs
+        phase = d["carrier_phase"] - d["carrier_phase"][0] + 0.5e-3 * d["f_carrier"] \
+            - self.start.doppler * t
+        return (d["ip"] + 1j * d["qp"]) * np.exp(2j * np.pi * phase)
+
 
     def _segments(self, prn: int) -> Optional[np.ndarray]:
         """Codes longer than 1 ms: one row per ms [rows, CODE_LENGTH + 4] (L2C), else None."""
@@ -594,6 +605,8 @@ class ChannelTracker:
         acc_d = 0j                                    # Σ P_k·conj(P_k−1) within the blocks
         fl_ms = 0                                     # ms in the false-lock window
         acc_prev = None
+        lock_step = self.LOCK_STEP_MS if par.coh_ms % (2 * self.LOCK_STEP_MS) == 0 else 1
+        d_prev, d_sum = None, 0j                      # partial sums if that takes several ms
         n_acc = 0
         coh = 1
         t_start = start.code_start_sample / fs
@@ -645,7 +658,10 @@ class ChannelTracker:
                         reps = [None] * 3 + [q_ext[ix_e], q_ext[ix_p], q_ext[ix_l]]
                     qe, qp, ql = (turn * complex(np.dot(bb, c[:blk])) for c in reps[3:])
             if sec is not None and bit_boundary is not None:
-                sg = sec[(k - bit_boundary) % self.SYNC_PERIOD]   # wipe the secondary code
+                # wipe the secondary code. float(): a float32 here made the whole loop float32
+                # when it began with an exact frequency – 1 + v/f is then wrong by up to 6e-8,
+                # and the code was followed up to 9 m off (GLONASS, 28 Dec 2026)
+                sg = float(sec[(k - bit_boundary) % self.SYNC_PERIOD])
                 e, p, l_ = e * sg, p * sg, l_ * sg
 
             t_ms = out["sample"][i] = pos - rem_code / step
@@ -786,12 +802,18 @@ class ChannelTracker:
                     acc_e = acc_p = acc_l = 0j
                     acc_off = 0.0
                     n_acc = 0
-                elif n_acc > 0:
+                elif n_acc > 0 and lock_step == 1:
                     # phase progress from ms to ms within the same bit (no bit change)
                     acc_d += p * p_prev.conjugate()
                 p_prev = p
                 acc_e += e
                 acc_p += p
+                if lock_step > 1:                     # … or between sums over some ms
+                    if n_acc % lock_step == 0:
+                        d_prev, d_sum = (None if n_acc == 0 else d_sum), 0j
+                    d_sum += p
+                    if (n_acc + 1) % lock_step == 0 and d_prev is not None:
+                        acc_d += d_sum * d_prev.conjugate()
                 acc_l += l_
                 acc_off += code_off
                 n_acc += 1
@@ -820,7 +842,7 @@ class ChannelTracker:
                     fl_ms += coh
                     if fl_ms >= par.false_lock_ms:
                         if acc_d != 0:
-                            f_error = float(np.angle(acc_d)) / (2 * np.pi * T1)
+                            f_error = float(np.angle(acc_d)) / (2 * np.pi * T1 * lock_step)
                             if abs(f_error) > par.false_lock_hz:
                                 vel += f_error
                                 f_carrier += f_error

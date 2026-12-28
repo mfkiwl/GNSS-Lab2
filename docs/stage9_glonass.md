@@ -75,9 +75,33 @@ changes:
   without a seam.
 - 511 chips at 0.511 Mchip/s, carrier of the channel.
 - The **meander** plays the role of a secondary code: +1 for 10 ms, −1 for
-  10 ms. The bit start is found from the sign changes (`meander_boundary`):
-  the meander changes sign in the middle of every bit, the data only at some
-  bit starts. Coherent sums are at most 10 ms long.
+  10 ms. The bit start is found from sums over 10 ms (`meander_sync`): all
+  ten positions of the meander chips and frequencies up to ±100 Hz are tried, the exact frequency
+  comes from the squared sums. The two halves of a bit always have opposite signs, neighbours
+  of different bits only every other time. Coherent sums are at most 10 ms long.
+
+**Weak satellites** (28 December 2026). In the live run on G2 satellites of 28 to 30 dB-Hz were given up
+again and again after 3.3 s: until then the bit start came from the sign changes from ms to ms, at this
+strength almost only noise. Now, with artificial signals on G1 and G2 (start up to 15 Hz off, 7 s):
+
+| C/N0 | Tracking begins | Held to the end |
+|---|---|---|
+| 28 to 30 dB-Hz | after 1.3 s | 16 of 16 |
+| 27 dB-Hz | after 1.3 s | 3 of 4 |
+| 26 dB-Hz | after 1.3 s | 1 of 4 |
+
+12 000 tries on pure noise gave no bit start, nor does a steady tone. In the real G2 recording R-07 (30 to 32 dB-Hz)
+was held from all six moments tried, each time with the same bit start. The table was made before
+the next point, which steadies the loop further:
+
+* **False lock.** The PLL can lock 50 Hz off; a check every 200 ms notices that from the phase from ms to ms.
+  At 28 dB-Hz this check itself was off by up to 20 Hz and kept pushing the loop away. It now compares sums over
+  5 ms; the jumps of 10 to 35 Hz are gone.
+* **A slip found on the way:** starting with an exact frequency made the loop calculate in single
+  precision, and the code was followed up to 9 m off. Only GLONASS was affected, and only in the new version
+  before it was finished; the tests found it.
+
+Not yet seen live.
 
 ## Navigation message (`gnav.py`, ICD section 4)
 

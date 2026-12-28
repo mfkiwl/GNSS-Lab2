@@ -33,6 +33,9 @@ position moves by itself.
   0.5 m/s, alarm from 1.5 m/s. A step of some metres, when a satellite comes
   or goes, shows in one half only; the slope is the median of all pairs, so
   single outliers do not count.
+* **Four satellites:** only the distance is judged. Nothing checks a wrong range then, and the position of a
+  fixed antenna wandered at up to 1.2 m/s in the stored live runs; with five or more it reached
+  0.5 m/s in about 0.1 % of the time (G2 live run of 28 December 2026: two false findings).
 * A finding needs 3 epochs in a row. The vertical is not judged.
 
 ### First version: false findings (corrected 17 December 2026)

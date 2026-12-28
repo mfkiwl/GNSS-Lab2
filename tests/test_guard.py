@@ -110,8 +110,9 @@ def test_cn0_checks_and_consequences():
 class _S:
     """Minimal solution for the position, clock and time checks."""
 
-    def __init__(self, ecef, clock_m, t_gps, pdop=None):
+    def __init__(self, ecef, clock_m, t_gps, pdop=None, sats=()):
         self.ecef, self.clock_m, self.t_gps = np.asarray(ecef, float), clock_m, t_gps
+        self.sats = sats
         if pdop is not None:
             self.dop = {"pdop": pdop}
 
@@ -616,7 +617,8 @@ def _wander(rng, n, sigma=2.0, tau=60.0):
     return e
 
 
-def _fixed(move, n, seed=5, sigma=1.0, pdop=1.5, raw=10.0, stationary=True, events=None):
+def _fixed(move, n, seed=5, sigma=1.0, pdop=1.5, raw=10.0, stationary=True, events=None,
+           sats=0):
     """Guard fed with n s of a fixed antenna; move(t) = (east, north) of the
     spoofer. The raw single epochs scatter by `raw` metres. Returns the guard and
     the first time with a finding."""
@@ -633,7 +635,7 @@ def _fixed(move, n, seed=5, sigma=1.0, pdop=1.5, raw=10.0, stationary=True, even
         q = pdop(t) if callable(pdop) else pdop
         g.solution(float(t), _S(x + rng.normal(0, raw, 3), 1000.0 + 105.0 * t, T_START + t,
                                 pdop=q),
-                   filtered=_S(x, 1000.0 + 105.0 * t, T_START + t, pdop=q))
+                   filtered=_S(x, 1000.0 + 105.0 * t, T_START + t, pdop=q, sats=range(sats)))
         if first is None and g.p["motion"].level:
             first = t
     return g, first
@@ -669,6 +671,18 @@ def test_fixed_antenna_real_scatter_stays_quiet():
         assert g.p["motion"].active and first is None, (seed, first, g.p["motion"].max_text)
     off, _ = _fixed(lambda t: (0, 0), 200, stationary=False)
     assert not off.p["motion"].active
+
+
+def test_fixed_antenna_with_four_satellites():
+    """G2 live run of 28 Dec 2026: four weak satellites, the position wandered at 0.6 m/s –
+    no motion. Far away it is one with four satellites too."""
+    def swing(t):                                    # 45 m off within 75 s and back
+        return (45.0 * max(0.0, 1 - abs(t - 340) / 75), 0.0)
+    for sats, found in ((4, False), (6, True)):
+        g, first = _fixed(swing, 500, sigma=0.3, pdop=4.0, sats=sats)
+        assert (first is not None) == found, (sats, first, g.p["motion"].max_text)
+    g, first = _fixed(lambda t: (max(0.0, t - 300.0), 0.0), 500, pdop=4.0, sats=4)
+    assert first is not None and 350 < first < 380 and g.p["motion"].max_level == 2
 
 
 def test_fixed_antenna_single_outlier_is_no_motion():

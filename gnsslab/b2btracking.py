@@ -42,20 +42,14 @@ class B2bTracker(ChannelTracker):
         waiting = t_run < self.par.settle_time + self.par.bitsync_max_ms / 1000 - 0.1
         if waiting and self.k % 100:                      # a new look every 100 ms
             return 0.0
-        d = {key: self.data[key][i + 1 - n:i + 1]
-             for key in ("ip", "qp", "carrier_phase", "f_carrier", "sample")}
-        # phase of the signal in the middle of every period, against a constant frequency
-        t = (d["sample"] - d["sample"][0]) / self.par.fs
-        f0 = self.start.doppler
-        phase = d["carrier_phase"] - d["carrier_phase"][0] + 0.5e-3 * d["f_carrier"] - f0 * t
-        z = (d["ip"] + 1j * d["qp"]) * np.exp(2j * np.pi * phase)
+        z = self._against_start(i, n)
         power = np.abs(np.fft.fft(z * z, 4 * n)) ** 2
         f = np.fft.fftfreq(4 * n, 1e-3) / 2
         near = np.abs(f) <= EXACT_SPAN_HZ
         j = int(np.argmax(np.where(near, power, 0.0)))
         if power[j] < EXACT_LIMIT * power.mean():
             return 0.0 if waiting else None
-        return f0 + float(f[j])
+        return self.start.doppler + float(f[j])
 
     def _code(self, prn: int) -> np.ndarray:
         return b2b.code(prn)

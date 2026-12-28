@@ -120,25 +120,37 @@ def test_live_gap(tmp_path):
 
 
 def test_bit_start_of_a_weak_signal():
-    """30 dB-Hz: every position counts sign changes, the middle of the bits three times as
-    many (real recording of 26 Dec 2026). Noise alone gives no bit start."""
-    from gnsslab.glotracking import meander_boundary
+    """28 dB-Hz: sums over the 10-ms chips of the meander give bit start and frequency
+    (G2 live run of 28 Dec 2026: satellites of 28 to 30 dB-Hz were given up). Noise and a
+    steady tone, which has no meander, give none."""
+    from gnsslab.glotracking import meander_sync
     rng = np.random.default_rng(3)
-    k = np.arange(3001)
-    noise = rng.normal(size=(200, 3001)) + 1j * rng.normal(size=(200, 3001))
-    found = []
-    for i, z in enumerate(noise):
-        bits = rng.integers(0, 2, 160) * 2 - 1
-        for amp in (0.0, np.sqrt(2.0)):              # C/N0 30 dB-Hz: 0 dB in 1 ms
-            s = z + amp * bits[(k + i) // 20 % 160] * np.where((k + i) % 20 < 10, 1, -1)
-            flips = np.real(s[1:] * np.conj(s[:-1])) < 0
-            m = meander_boundary(np.bincount(k[1:] % 20, weights=flips, minlength=20))
-            if amp == 0.0:
-                assert m is None
-            elif m is not None:
-                assert (m + i) % 20 == 0
-                found.append(m)
-    assert len(found) > 150
+    k = np.arange(1000)
+    for i in range(200):
+        z = rng.normal(size=1000) + 1j * rng.normal(size=1000)
+        assert meander_sync(z) is None
+        f = rng.uniform(-40, 40)
+        tone = np.exp(2j * np.pi * (f * k * 1e-3 + rng.random()))
+        assert meander_sync(z + 1.12 * tone) is None
+        bits = rng.integers(0, 2, 60) * 2 - 1        # C/N0 28 dB-Hz: -2 dB in 1 ms
+        s = 1.12 * tone * bits[(k + i) // 20 % 60] * np.where((k + i) % 20 < 10, 1, -1)
+        start, f_found = meander_sync(z + s)
+        assert (start + i) % 20 == 0 and abs(f_found - f) < 1.0
+
+
+@pytest.mark.parametrize("system", ["g2", "glonass"])
+def test_weak_signals_are_held(tmp_path, system):
+    """28 dB-Hz, start 12 Hz off: followed to the end of the file."""
+    band = g2 if system == "g2" else glo
+    fs = 4e6
+    prn = min(range(1, 15), key=lambda p: abs(band.offset(p, band.F_CENTER)))
+    path = str(tmp_path / "weak.bin")
+    sg.generate_file(path, sg.Scenario(fs=fs, seed=5, fc=band.F_CENTER, sats=[
+        sg.SatSignal(prn=prn, system=system, doppler=300.0, cn0=28, code_phase=100.0)]), 7.0)
+    tr = tk.track_channel(path, tk.ChannelStart(prn, 312.0, 100.0 / glo.F_CHIP * fs, system),
+                          tk.TrackParams(fs=fs))
+    assert tr.status == "tracking" and tr.bit_boundary is not None
+    assert abs(np.median(tr.data["f_carrier"][-1000:]) - 300.0) < 3.0
 
 
 def test_search_command_takes_the_14_channels(tmp_path, capsys):

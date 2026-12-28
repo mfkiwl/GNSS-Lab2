@@ -133,7 +133,7 @@ recordings work too.
   weak B2b satellites are held since 27 December 2026 (live on 28 December: 29 dB-Hz for
   535 s), but one of them, high above the building, was 4 to 10 m off; the height was 10 m too low.
 * **GLONASS G2 (stage 21):** recording with real signals (26 December 2026) and live
-  position (28 December) done; satellites of 28 to 30 dB-Hz are often given up again.
+  position (28 December) done; satellites of 28 to 30 dB-Hz are held since then, not yet seen live.
 * **Other bands:** BeiDou B2I – band plan only, processing is a future stage.
 * **Height:** 2 to 7 m too low on average on all bands; by the height measured on
   28 December even 4 to 9 m; the same on all bands and for strong signals; the

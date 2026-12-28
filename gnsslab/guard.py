@@ -189,6 +189,10 @@ class GuardParams:
     motion_m: Sequence[float] = (30.0, 60.0)        # distance: suspicious, alarm
     motion_m_per_pdop: float = 15.0                 # limit grows with weak geometry
     motion_speed: Sequence[float] = (0.5, 1.5)      # m/s, in both halves of the window
+    # With four satellites nothing checks a wrong range: the position of a fixed antenna
+    # wandered at up to 1.2 m/s, with five or more it reached 0.5 m/s in 0.1 % of the time
+    # (stored live runs, 28 Dec 2026). Below this number only the distance is judged.
+    motion_speed_sats: int = 5
     motion_window_s: float = 60.0
     motion_epochs: int = 3                          # this many epochs in a row
     # After a data gap the satellites come back one by one: with few of them the
@@ -334,7 +338,7 @@ class Guard:
         self._first_fix: Optional[float] = None
         self._anchor: Optional[np.ndarray] = None
         self._anchor_pdop = 0.0
-        self._track: deque = deque()                # (t, ecef, pdop), filtered positions
+        self._track: deque = deque()                # (t, ecef, pdop, number of satellites), filtered
         self._moving = 0
         self._motion_hold = -1e30                   # motion not judged until then (data gap)
         self.second_name = ""
@@ -518,8 +522,9 @@ class Guard:
             self._set(t, "band_pair", 0, text)
 
     # ---- stationary antenna (stage 13) ---------------------------------------
-    def _motion(self, t: float, x: np.ndarray, pdop: float) -> None:
-        """Filtered position x of a fixed antenna: distance from the anchor and speed."""
+    def _motion(self, t: float, x: np.ndarray, pdop: float, sats: int = 0) -> None:
+        """Filtered position x of a fixed antenna (from `sats` satellites, 0 = not known):
+        distance from the anchor and speed."""
         if not self.par.stationary:
             return
         from . import position as po
@@ -539,16 +544,16 @@ class Guard:
             self._track.clear()
             self._moving = 0
             return
-        self._track.append((t, x, pdop))
+        self._track.append((t, x, pdop, sats))
         keep = par.motion_anchor_s if self._anchor is None else par.motion_window_s
         while t - self._track[0][0] > keep:
             self._track.popleft()
-        tt = np.array([a for a, _, _ in self._track])
-        xx = np.array([b for _, b, _ in self._track])
+        tt = np.array([a[0] for a in self._track])
+        xx = np.array([a[1] for a in self._track])
         full = tt[-1] - tt[0] >= 0.9 * keep and len(tt) >= 20
         # the anchor: the first steady minute; taken anew while all is quiet when the
         # geometry has become clearly better (the early position is metres off)
-        q = float(np.median([c for _, _, c in self._track]))
+        q = float(np.median([a[2] for a in self._track]))
         if full and q <= par.motion_pdop and (self._anchor is None or (
                 self._moving == 0 and self.p["motion"].level == 0
                 and q <= par.motion_refine * self._anchor_pdop)):
@@ -571,7 +576,7 @@ class Guard:
         limit = max(par.motion_m[0], par.motion_m_per_pdop * max(pdop, self._anchor_pdop))
         level = _level(d, (limit, max(par.motion_m[1], 2 * limit)))
         speed = None
-        if full:
+        if full and not any(0 < a[3] < par.motion_speed_sats for a in self._track):
             # A real motion shows in both halves of the window in the same direction;
             # a step (change of the satellites) only in one.
             late = tt > t - par.motion_window_s / 2
@@ -972,7 +977,8 @@ class Guard:
         self._pos.append((t, x, float(sol.clock_m), pdop))
         f = sol if filtered is None else filtered
         self._motion(t, np.asarray(f.ecef, float),
-                     float((getattr(f, "dop", None) or {}).get("pdop", 0.0) or 0.0))
+                     float((getattr(f, "dop", None) or {}).get("pdop", 0.0) or 0.0),
+                     len(getattr(f, "sats", None) or ()))
         self._cross(t, sol, x, pdop)
         if channels:
             self._band_pairs(t, sol, channels)

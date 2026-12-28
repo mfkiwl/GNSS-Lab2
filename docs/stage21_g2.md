@@ -128,7 +128,8 @@ to 19:24. **First position after 358 s, 1340 positions, always from exactly four
   coefficients. G2 alone is much less accurate than GPS and Galileo at this window.
 * **Weak satellites** set the limit. At 28 to 30 dB-Hz R+02 (up to 332 s) and R-07 (from 1751 s)
   were found again and again and given up after 3.3 s without a bit boundary; each time that
-  left three satellites and no position. Not changed yet.
+  left three satellites and no position. Improved the same day: weak satellites are now held down to
+  28 dB-Hz ([stage 9](stage9_glonass.md)), not yet seen live.
 * **The check over 200 ms** let R+02 and R-07 through at 28 to 30 dB-Hz; three tries were refused.
 * **Overload.** The compute load was 50 to 80 % at first, but 85 to 122 % between 5 and 19 min, with four
   satellites; 9.4 s of signal were dropped, all between 1031 and 1125 s. A real-time replay
@@ -140,6 +141,7 @@ to 19:24. **First position after 358 s, 1340 positions, always from exactly four
 * **Guard:** suspicious, then alarm for the level (+3.5 to +6 dB) with C/N0 down by 4.4 dB, from 129 to 147 s:
   a short disturbance of unknown origin. Twice "the fixed antenna seems to move" (19 and
   27 m from the anchor): false, the position with four weak satellites wanders that much.
+  With four satellites the guard now judges only the distance, no longer the speed ([stage 13](stage13_motion_bands.md)).
 
 ## Tests
 
