@@ -699,6 +699,21 @@ data bits of L1 (modulo 20). Two things differ from L1:
 | real recording of 17 Dec 2026 (20 MS/s, 120 s) | one gap at 22.49 s, 9.039 ms; about 4 min of computing |
 | the filled copy searched again | no gap |
 
+### Live run of 28 December 2026
+
+10 minutes with the HackRF, the first with the smoothed, weighted bias between E5a and B2a
+([stage 6](stage6_accuracy.md)) and the faster search:
+
+* E34, E02, E30 after 3.4 s, C40, C27, C37 after 5.8 s; all six held to the end (35–45 dB-Hz). E15, 6° high at
+  22–34 dB-Hz, was held too and used in the last minutes. G01, G08 and E14 were flagged unhealthy by
+  their own messages and not used.
+* First position after 56 s, 544 positions: horizontal error 1.3 m (median) and 3.1 m (95 %), height
+  2.0 m too low. The bias stayed between −2.5 and −3.9 m (means over a minute), with a scatter of 0.05
+  to 0.16 m within a minute after the first one.
+* **Under load:** other programs took 1.3 to 5.9 cores (their five busiest), the load average reached
+  107 at the end. The receiver needed 70 % of a core on average, 87 % at most, and dropped nothing.
+* One run; the height of other L5 runs was 7 to 12 m too low.
+
 ## Sources
 
 - IS-GPS-705J, *Navstar GPS Space Segment / User Segment L5 Interfaces*,

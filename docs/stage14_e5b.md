@@ -162,7 +162,20 @@ The real recording of 19 December from the same start values, up to its gap at 1
 | C40 | 34.2 | 91 s → to the gap | 89 → 106 |
 | C29, C30, C36 | 34–44 | to the gap | 108, 108, 109 → 107, 107, 108 (first frame one second later) |
 
-Not yet seen in a live run.
+**Live (28 December 2026, 10 min with the HackRF).** C28 at 27 to 30 dB-Hz (median 29) was held for
+535 s, had its ephemeris and was used in 452 of 577 positions. C27, C37 and C40 (37–43 dB-Hz) and E02,
+E30 and E34 were held from the first seconds to the end, no signal was dropped, first position after 23 s.
+
+* **Position:** horizontal error 3.6 m (median) and 7.2 m (95 %). The height went from 20 m too high
+  in the first minute to 14 m too low in the last one (median 10 m too low).
+* **C28 arrives late.** It stood at 77 to 80°, above the building. Against the other three B2b satellites its range
+  at the reference position was 4 m too long at first, 10 m at the end. Signals that come through the
+  building or by reflection would look like that. So a weak satellite that is held is not
+  necessarily a good one for the position.
+* **Not the whole explanation:** single epochs computed without C28 are up to 11 m too low as well. The
+  difference between E5b and B2b drifted by 6 m in 9 minutes, and with three satellites on each side the
+  bias between them and the height can hardly be told apart. The L5 run ten minutes later with six of the same
+  satellites was only 2 m too low ([stage 10](stage10_l5.md#live-run-of-28-december-2026)). Nothing changed yet.
 
 ### Weak B2b satellites: smoothed carrier phase
 
@@ -383,5 +396,7 @@ Galileo or BeiDou.
 ## Open
 
 - Show the gain of the smoothed carrier phase live with B2b satellites of 34 dB-Hz
-  or less; the loop itself still loses the weakest ones (C39, C40 in the recording).
+  or less.
+- Height error of the live run of 28 December: weight of weak satellites high above the building, and the
+  bias between E5b and B2b.
 - BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
