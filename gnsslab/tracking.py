@@ -186,6 +186,8 @@ class Track:
             return f"C{self.prn:02d} B2b"
         if self.system == "b3i":
             return f"C{self.prn:02d} B3I"
+        if self.system == "b2i":
+            return f"C{self.prn:02d} B2I"
         if self.system == "e6":
             return f"E{self.prn:02d} E6"
         return f"E{self.prn:02d}" if self.system == "galileo" else f"PRN {self.prn}"
@@ -412,9 +414,9 @@ class ChannelTracker:
 
     FIELDS = FIELDS
     SYSTEM = "gps"
+    LOCK_STEP_MS = 1              # false-lock detector: phase between sums over this many ms
     SYNC_PERIOD = 20                   # code periods per navigation bit
     CODE_LENGTH = CODE_LEN             # chips per code period
-    LOCK_STEP_MS = 1              # false-lock detector: phase between sums over this many ms
     CHIP_RATE = F_CHIP                 # [chips/s]
     CARRIER = F_L1                     # carrier frequency [Hz] (code Doppler aiding)
     SECONDARY: Optional[np.ndarray] = None   # ±1 per code period after the bit start
@@ -480,8 +482,6 @@ class ChannelTracker:
         None: the one of the FLL is good enough; 0.0: not seen yet, go on with the FLL."""
         return None
 
-    def _boundary(self, hist: np.ndarray) -> Optional[int]:
-        return bit_boundary_from_transitions(hist)
     def _against_start(self, i: int, n: int) -> np.ndarray:
         """The last n prompts up to i with their phase against the constant frequency of the
         search (in the middle of every period), whatever the FLL did meanwhile."""
@@ -492,6 +492,8 @@ class ChannelTracker:
             - self.start.doppler * t
         return (d["ip"] + 1j * d["qp"]) * np.exp(2j * np.pi * phase)
 
+    def _boundary(self, hist: np.ndarray) -> Optional[int]:
+        return bit_boundary_from_transitions(hist)
 
     def _segments(self, prn: int) -> Optional[np.ndarray]:
         """Codes longer than 1 ms: one row per ms [rows, CODE_LENGTH + 4] (L2C), else None."""
@@ -603,10 +605,10 @@ class ChannelTracker:
         p_prev = None                                 # last 1 ms prompt (FLL phase)
         acc_e = acc_p = acc_l = 0j                    # accumulators (PLL phase)
         acc_d = 0j                                    # Σ P_k·conj(P_k−1) within the blocks
-        fl_ms = 0                                     # ms in the false-lock window
-        acc_prev = None
         lock_step = self.LOCK_STEP_MS if par.coh_ms % (2 * self.LOCK_STEP_MS) == 0 else 1
         d_prev, d_sum = None, 0j                      # partial sums if that takes several ms
+        fl_ms = 0                                     # ms in the false-lock window
+        acc_prev = None
         n_acc = 0
         coh = 1
         t_start = start.code_start_sample / fs
@@ -806,14 +808,14 @@ class ChannelTracker:
                     # phase progress from ms to ms within the same bit (no bit change)
                     acc_d += p * p_prev.conjugate()
                 p_prev = p
-                acc_e += e
-                acc_p += p
                 if lock_step > 1:                     # … or between sums over some ms
                     if n_acc % lock_step == 0:
                         d_prev, d_sum = (None if n_acc == 0 else d_sum), 0j
                     d_sum += p
                     if (n_acc + 1) % lock_step == 0 and d_prev is not None:
                         acc_d += d_sum * d_prev.conjugate()
+                acc_e += e
+                acc_p += p
                 acc_l += l_
                 acc_off += code_off
                 n_acc += 1
@@ -947,6 +949,9 @@ def track_channel(path: str, start: ChannelStart, par: TrackParams) -> Track:
     elif start.system == "b3i":
         from .b3itracking import tracker_class as b3i_tracker
         v = b3i_tracker(start.prn)(reader, start, par, capacity=n_max)
+    elif start.system == "b2i":
+        from .b2itracking import tracker_class as b2i_tracker
+        v = b2i_tracker(start.prn)(reader, start, par, capacity=n_max)
     elif start.system == "glonass":
         from .glotracking import GlonassTracker
         v = GlonassTracker(reader, start, par, capacity=n_max)
@@ -1052,7 +1057,7 @@ def _key(system: str, prn: int) -> str:
         return f"bds{prn}"
     if system == "b1i":
         return f"b1i{prn}"
-    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "e6", "b3i", "g2", "glonass", "sbas"):
+    if system in ("l5", "e5a", "b2a", "e5b", "b2b", "l2c", "e6", "b3i", "g2", "b2i", "glonass", "sbas"):
         return f"{system}_{prn}"              # two systems may have the same number
     return f"gal{prn}" if system == "galileo" else f"prn{prn}"
 

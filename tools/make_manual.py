@@ -95,7 +95,7 @@ def content(shots: str) -> str:
 <h1 align="center" style="font-size: 30pt;">GNSS-Lab</h1>
 <p align="center" style="font-size: 15pt; color: {BLUE};">User manual</p>
 <p align="center">GNSS software receiver for HackRF One IQ data<br>
-GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF/L2OF · GPS L2C/L5 · Galileo E5a/E5b/E6 · BeiDou B2a/B2b/B3I<br>live operation · two HackRFs · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
+GPS L1 C/A · Galileo E1 · BeiDou B1C/B1I · GLONASS L1OF/L2OF · GPS L2C/L5 · Galileo E5a/E5b/E6 · BeiDou B2a/B2b/B2I/B3I<br>live operation · two HackRFs · jamming and spoofing guard · OSNMA · aircraft as GNSS observers</p>
 <p align="center" class="small">Version {__version__} · {today}</p>
 <p>&nbsp;</p>
 """)
@@ -190,6 +190,9 @@ Source code: <a href="https://github.com/sjunger/GNSS-Lab">https://github.com/sj
         ["21", "GLONASS L2OF (G2, 1246 MHz): code and strings as on L1OF, position, live, "
                "user interface; checked with a real recording of four satellites",
               c("record --band g2") + ", " + c("--system g2")],
+        ["22", "BeiDou B2I in the E5b band: the older BeiDou-2 satellites, messages as on B1I, "
+               "position with E5b and B2b, live, user interface – tested with synthetic signals only",
+              c("record --band e5b") + ", " + c("--system e5b+b2b+b2i")],
     ], [10, 60, 30]))
 
     # ---------------------------------------------------------------- 2
@@ -608,6 +611,10 @@ gnsslab pos a_l2.bin --system l2c --fc 1227.6e6 \\
       "the carriers differ; the message also gives the delay between the two bands. "
       "Satellites are shown as R+03 G2. A multi-band antenna is needed. A first real "
       "recording gave a position with four satellites.</p>")
+    a("<p><b>BeiDou B2I.</b> The older BeiDou-2 satellites (C01–C18) send it on the carrier of "
+      "Galileo E5b and BeiDou B2b, so one recording holds all three: "
+      + c("gnsslab pos FILE --system e5b+b2b+b2i") + " or " + c("gnsslab live --system e5b+b2b+b2i")
+      + ". The messages are those of B1I. Tested with synthetic signals only so far.</p>")
     a("<p><b>Search prediction.</b> Live, the receiver keeps the almanacs of all three "
       "systems in the ephemeris cache and searches only satellites above the horizon "
       "(every fourth search checks all PRNs; " + c("--no-predict") + " switches it off).</p>")
@@ -751,6 +758,7 @@ gnsslab pos  rec.bin --sbas             # position with EGNOS corrections"""))
         [c("stage18_pppb2b.md"), "BeiDou PPP-B2b: GEO codes, message types, corrections (synthetic only)"],
         [c("stage19_b3i.md"), "BeiDou B3I: codes, D1/D2, position, live, real recording"],
         [c("stage21_g2.md"), "GLONASS G2: carriers, clock, position, live, real recording"],
+        [c("stage22_b2i.md"), "BeiDou B2I: signal, clock, biases (synthetic only so far)"],
         [c("status.md"), "test status of all bands and modes: tested, synthetic, open"],
         [c("faq.md"), "FAQ: weather, ionosphere, reception set-up, accuracy"],
         [c("references.md"), "references: standards, literature, software"],

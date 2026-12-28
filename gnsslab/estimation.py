@@ -62,7 +62,7 @@ def _lam(eph_or_sat) -> float:
         if eph_or_sat.get("system") == "l2c":
             from .l2c import F_L2
             return C / F_L2
-        if eph_or_sat.get("system") in ("e5b", "b2b"):
+        if eph_or_sat.get("system") in ("e5b", "b2b", "b2i"):
             from .e5b import F_E5B
             return C / F_E5B
         if eph_or_sat.get("system") in ("l5", "e5a", "b2a"):
@@ -470,6 +470,7 @@ class Estimator:
         self.isb_b2b: Optional[float] = None      # Galileo E5b–BeiDou B2b bias [m], likewise
         self.isb_b3i: Optional[float] = None      # stage 19: GPS–BeiDou B3I bias [m], likewise
         self.isb_g2: Optional[float] = None       # stage 21: bias of GLONASS G2 [m], likewise
+        self.isb_b2i: Optional[float] = None      # stage 22: bias of BeiDou B2I against E5b [m]
         # stage 16: what the tie of a second HackRF leaves [m], mean over dev_n epochs
         self.dev: Optional[float] = None
         self._dev_n = 0
@@ -687,7 +688,7 @@ class Estimator:
                                 isb_glo_m=self.isb_glo or 0.0, isb_e5a_m=self.isb_e5a or 0.0,
                                 isb_b2a_m=self.isb_b2a or 0.0, isb_b2b_m=self.isb_b2b or 0.0,
                                 isb_if_m=self.isb_if or 0.0, isb_b3i_m=self.isb_b3i or 0.0,
-                                isb_g2_m=self.isb_g2 or 0.0)
+                                isb_g2_m=self.isb_g2 or 0.0, isb_b2i_m=self.isb_b2i or 0.0)
         else:
             corr_f = corr
         # velocity to start the filter with: only one that a fifth satellite confirms.
@@ -780,7 +781,18 @@ class Estimator:
         # E5b band: the clock reference (the system with more satellites) may change
         # from epoch to epoch – kept as the bias of B2b against E5b in both cases
         e5b, b2b = snapshot.isb_e5b_m, snapshot.isb_b2b_m
+        known = self.isb_b2b
         self._average("isb_b2b", -e5b if b2b is None and e5b is not None else b2b)
+        # B2I likewise against E5b, also where B2b is the reference
+        b2i = snapshot.isb_b2i_m
+        if known is None and self.isb_b2b is not None and self.isb_b2i is not None:
+            self.isb_b2i += self.isb_b2b              # so far measured against B2b
+        if b2i is not None and {po.system_of(p) for p in snapshot.sats} <= {"e5b", "b2b", "b2i"}:
+            if e5b is not None:
+                b2i -= e5b
+            elif not any(po.is_e5b(p) for p in snapshot.sats):
+                b2i += self.isb_b2b or 0.0
+        self._average("isb_b2i", b2i)
         # L5 band: the same with E5a and B2a, unless another signal is the reference
         e5a, b2a = snapshot.isb_e5a_m, snapshot.isb_b2a_m
         if e5a is None and b2a is None:
@@ -800,7 +812,7 @@ class Estimator:
     def _biases(self, sol: po.Solution, smooth: Dict[int, tuple]) -> po.Solution:
         """What the filter has no states for."""
         sol.isb_m, sol.isb_bds_m, sol.isb_b1i_m = self.isb, self.isb_bds, self.isb_b1i
-        sol.isb_b3i_m, sol.isb_g2_m = self.isb_b3i, self.isb_g2
+        sol.isb_b3i_m, sol.isb_g2_m, sol.isb_b2i_m = self.isb_b3i, self.isb_g2, self.isb_b2i
         sol.isb_glo_m, sol.isb_e5a_m, sol.isb_b2a_m = self.isb_glo, self.isb_e5a, self.isb_b2a
         sol.dev_m, sol.isb_if_m = self.dev, self.isb_if
         sol.smoothed = any(m[1] for m in smooth.values())

@@ -101,7 +101,7 @@ ORBITS = {
 
 # signals of the L5, E5b and L2 bands: the orbits of their system
 ORBIT_SYSTEM = {"l5": "gps", "e5a": "galileo", "b2a": "beidou", "e5b": "galileo", "b2b": "beidou",
-                "l2c": "gps", "b3i": "beidou"}
+                "l2c": "gps", "b3i": "beidou", "b2i": "beidou"}
 
 
 def semi_major_axis(eph: dict) -> Optional[float]:
@@ -1147,13 +1147,14 @@ class Guard:
 
 def same_satellite(ids) -> List[tuple]:
     """(id near 1.57 GHz, id on a lower band) of every satellite present on both: GPS L1 with
-    L2C or L5, Galileo E1 with E5a or E5b, BeiDou B1C (else B1I) with B2a, B2b or B3I, GLONASS G1 with G2 (by channel)."""
+    L2C or L5, Galileo E1 with E5a or E5b, BeiDou B1C (else B1I) with B2a, B2b, B3I
+    or B2I, GLONASS G1 with G2 (by channel)."""
     from . import position as po
     have = set(ids)
     out = []
     for uppers, lowers in (((0,), (po.L2C_ID, po.L5_ID)),
                            ((po.GAL_ID,), (po.E5A_ID, po.E5B_ID)),
-                           ((po.BDS_ID, po.B1I_ID), (po.B2A_ID, po.B2B_ID, po.B3I_ID)),
+                           ((po.BDS_ID, po.B1I_ID), (po.B2A_ID, po.B2B_ID, po.B3I_ID, po.B2I_ID)),
                            ((po.GLO_ID,), (po.G2_ID,))):
         for n in range(1, 64):
             a = next((u + n for u in uppers if u + n in have), None)
@@ -1251,7 +1252,7 @@ def second_band_positions(path: str):
                     else {"G": "GPS", "E": "E1", "C": "B1C", "S": "SBAS", "R": "GLONASS"}
                     .get(po.sat_label(i)[0], "?") for i in ids})
     band = "L1 band" if not ids or min(ids) <= po.L5_ID else \
-        "G2 band" if min(ids) > po.G2_ID else "B3 band" if min(ids) > po.B3I_ID else "L2 band" if min(ids) > po.L2C_ID else \
+        "E5b band" if min(ids) > po.B2I_ID else "G2 band" if min(ids) > po.G2_ID else "B3 band" if min(ids) > po.B3I_ID else "L2 band" if min(ids) > po.L2C_ID else \
         "E5b band" if min(ids) > po.E5B_ID else "L5 band"
     epochs.sort(key=lambda e: e[0])
     return f"{band} ({', '.join(kinds)})", epochs

@@ -474,7 +474,7 @@ def clock_correction(eph: dict, t: float, with_tgd: bool = True) -> float:
     if eph.get("system") == "b3i":                    # stage 19: a0 refers to B3I, no T_GD
         from . import d1nav
         return d1nav.clock_correction(eph, t - d1nav.BDT_GPS_S, with_tgd=False)
-    if eph.get("system") == "b1i":                    # D1 on B1I (TGD1), BDT = GPS − 14 s
+    if eph.get("system") in ("b1i", "b2i"):           # D1: B1I TGD1, B2I TGD2; BDT = GPS − 14 s
         from . import d1nav
         return d1nav.clock_correction(eph, t - d1nav.BDT_GPS_S, with_tgd)
     if eph.get("system") == "gps_if":                 # stage 16: applied per band before

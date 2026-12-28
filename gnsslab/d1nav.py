@@ -334,18 +334,20 @@ def _assemble(ch: D1Channel) -> None:
 
 
 def as_system(ch: D1Channel, system: str) -> D1Channel:
-    """The same D1/D2 message received on another signal (stage 19: B3I): its
-    system name; on B3I the clock needs no group delay (a0 refers to B3I)."""
+    """The same D1/D2 message received on another signal (stages 19 and 22: B3I, B2I): its
+    system name; on B3I the clock needs no group delay (a0 refers to B3I), on B2I T_GD2."""
     ch.system = system
     if system == "b3i" and ch.ephemeris is not None:
         ch.ephemeris = dict(ch.ephemeris, system="b3i", tgd=0.0)
+    if system == "b2i" and ch.ephemeris is not None:
+        ch.ephemeris = dict(ch.ephemeris, system="b2i", tgd=ch.ephemeris["tgd2"])
     return ch
 
 
 def decode_track(tr) -> D1Channel:
     system = getattr(tr, "system", "b1i") or "b1i"
-    if system == "b3i":
-        return as_system(_decode_track(tr), "b3i")
+    if system in ("b3i", "b2i"):
+        return as_system(_decode_track(tr), system)
     return _decode_track(tr)
 
 
@@ -406,8 +408,8 @@ def satellite_position(eph: dict, t_bdt: float) -> np.ndarray:
 
 
 def clock_correction(eph: dict, t_bdt: float, with_tgd: bool = True) -> float:
-    """Δt_SV for single-frequency B1I [s] (ICD 5.2.4.9/10): a0 refers to B3I,
-    B1I users subtract TGD1."""
+    """Δt_SV for single-frequency B1I or B2I [s] (ICD 5.2.4.9/10): a0 refers to B3I,
+    B1I users subtract TGD1, B2I users TGD2."""
     from .navigation import _time_diff
     dt = _time_diff(t_bdt, eph["toc"])
     a = eph["sqrt_a"] ** 2
@@ -418,7 +420,9 @@ def clock_correction(eph: dict, t_bdt: float, with_tgd: bool = True) -> float:
         ek = m + eph["e"] * math.sin(ek)
     d = eph["af0"] + eph["af1"] * dt + eph["af2"] * dt * dt
     d += F_REL * eph["e"] * eph["sqrt_a"] * math.sin(ek)
-    return d - eph["tgd1"] if with_tgd else d
+    if not with_tgd:
+        return d
+    return d - eph["tgd2" if eph.get("system") == "b2i" else "tgd1"]
 
 
 def klobuchar(iono: dict, lat: float, lon: float, az: float, el: float, t_bdt: float) -> float:

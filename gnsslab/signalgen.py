@@ -88,6 +88,7 @@ class SatSignal:
                                    # 1-ms C/NAV symbols carrying HAS pages (nav_tow_s = GST)
                                    # and E6-C with CS100, s = (e_B − e_C)/√2;
                                    # "b3i" (BeiDou B3I, 1268.52 MHz, stage 19): as "b1i"
+                                   # "b2i" (BeiDou B2I, 1207.14 MHz, stage 22): as "b1i"
                                    # with the 10230-chip code at 10.23 Mcps
 
 
@@ -138,7 +139,7 @@ def carrier_of(system: str, prn: int = 0) -> float:
     if system == "l2c":
         from .l2c import F_L2
         return F_L2
-    if system in ("e5b", "b2b"):
+    if system in ("e5b", "b2b", "b2i"):
         from .e5b import F_E5B
         return F_E5B
     if system in ("l5", "e5a", "b2a"):
@@ -169,7 +170,7 @@ def chip_rate_of(system: str) -> float:
     if system in ("glonass", "g2"):
         from .glonass import F_CHIP as F_GLO_CHIP
         return F_GLO_CHIP
-    if system == "b1i":
+    if system in ("b1i", "b2i"):
         from .b1i import F_CHIP as F_B1I_CHIP
         return F_B1I_CHIP
     return F_CHIP
@@ -195,7 +196,7 @@ class Generator:
         self.frame_lead = []      # BeiDou: code periods since the last frame start at sample 0
         for s in sz.sats:
             lead = 0
-            if s.system in ("b1i", "b3i"):
+            if s.system in ("b1i", "b3i", "b2i"):
                 from . import d1nav
                 r = np.random.default_rng(s.seed if s.seed is not None else
                                           (None if sz.seed is None else sz.seed * 100 + s.prn))
@@ -398,7 +399,7 @@ class Generator:
                                    b1c_code(s.prn, "secondary")))
             elif s.system == "gps":
                 self.codes.append(ca_code(s.prn))
-            elif s.system == "b1i":
+            elif s.system in ("b1i", "b2i"):
                 from .b1i import b1i_code
                 self.codes.append(b1i_code(s.prn))
             elif s.system == "b3i":
@@ -433,7 +434,7 @@ class Generator:
             else:
                 raise ValueError(f"unknown system {s.system!r} "
                                  "(gps, galileo, beidou, b1i, glonass, l5, e5a, b2a, e5b, b2b, "
-                                 "l2c, e6, b3i, g2)")
+                                 "l2c, e6, b3i, g2, b2i)")
         # jammers: own random generator so that the base noise stays unchanged
         self.rng_jam = np.random.default_rng(None if sz.seed is None else sz.seed + 7919)
 
@@ -470,7 +471,7 @@ class Generator:
         s = self.sz.sats[i]
         idx = np.floor(self.expected_chips(i, sample)).astype(np.int64)
         b = self.bits[i]
-        if s.system in ("b1i", "b3i"):
+        if s.system in ("b1i", "b3i", "b2i"):
             from . import b1i, b3i
             b1 = b3i if s.system == "b3i" else b1i
             ms = np.floor_divide(idx, b1.CODE_LEN) + self.frame_lead[i]
@@ -574,7 +575,7 @@ class Generator:
                 part = a * env * np.exp(1j * (2 * np.pi * cycles + s.carrier_phase))
                 sig += part * _window(tau, s.start_s, s.end_s)
                 continue
-            if s.system in ("b1i", "b3i"):
+            if s.system in ("b1i", "b3i", "b2i"):
                 from . import b1i, b3i
                 b1 = b3i if s.system == "b3i" else b1i
                 ms = np.floor_divide(code_idx, b1.CODE_LEN) + self.frame_lead[i]

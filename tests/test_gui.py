@@ -701,6 +701,59 @@ def test_gui_g2(app, tmp_path):
     w.close()
 
 
+def test_b2i_in_the_tabs(app, tmp_path):
+    """Stage 22: the choices, the search, tracking and navigation tab with D1 and D2, the live tab."""
+    import time
+    from PySide6 import QtCore
+    from gnsslab import acquisition as acq, gui, iq, tracking as tk
+    from gnsslab.gui import MainWindow
+    from gnsslab.signalgen import SatSignal, Scenario, generate_file
+    assert [s for _, s in gui.STEP_SYSTEMS[-2:]] == [("e5b", "b2b", "b2i"), ("b2i",)]
+    assert gui._band_offset("b2i", 1207.14e6) == 0.0 and gui._sat_text("b2i", 11) == "C11 B2I"
+    assert gui._band_setup(("b2i",))[:2] == (10e6, 1207.14e6)
+    gui._bar_ticks(("e5b", "b2b", "b2i"))
+    fs, path = 4e6, str(tmp_path / "b2i.bin")
+    sz = Scenario(fs=fs, seed=6, fc=1207.14e6, sats=[
+        SatSignal(prn=11, system="b2i", doppler=1200, code_phase=100, cn0=47,
+                  nav_tow_s=300640.0, nav_week=2448),
+        SatSignal(prn=5, system="b2i", doppler=20, code_phase=400, cn0=47,
+                  nav_tow_s=300640.0, nav_week=2448)])
+    generate_file(path, sz, 13.0)
+    w = MainWindow(QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat))
+    w.file.setText(path)
+    w.file_changed()
+    par = w.acq_tab.params({"fs": fs, "fc": 1207.14e6}, "b2i")
+    par.prns = [5, 11]
+    res = acq.acquire(iq.read_iq(path, "int8", 0, int(par.ms * fs / 1000), remove_dc=True), par)
+    w.track_tab.tracks = tk.track_all(path, tk.starts_from_acq(res.as_dict()),
+                                      tk.TrackParams(fs=fs), processes=1)
+    w.track_tab.source = path
+    nt = w.nav_tab
+    nt.decode()
+    names = [nt.tab.item(r, 0).text() for r in range(nt.tab.rowCount())]
+    assert sorted(names) == ["C05 B2I", "C11 B2I"]
+    for r in range(2):
+        nt.tab.selectRow(r)
+        app.processEvents()
+    assert all(k.subframes and k.time_mark() for k in nt.channels)
+    generate_file(path, sz, 1.5)                  # enough for one search
+    lt = w.live_tab
+    lt.source.setCurrentIndex(2)
+    lt.systems.setCurrentIndex(len(gui.STEP_SYSTEMS) - 1)
+    lt.wide_on.setChecked(False)
+    lt.start()
+    t = time.time()
+    while lt.worker is not None and time.time() - t < HANG_S:
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(10):
+        app.processEvents()
+    assert lt.worker is None
+    assert sorted(lt.table.item(r, 0).text() for r in range(lt.table.rowCount())) == \
+        ["C05 B2I", "C11 B2I"]
+    w.close()
+
+
 def test_window_and_splitter_sizes_kept(app, tmp_path):
     """Window size and the positions of all splitters survive a restart."""
     from PySide6 import QtCore

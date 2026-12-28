@@ -66,7 +66,7 @@ class Band:
 
 # systems of the two bands with 10.23-Mchip/s codes (names as in AcqParams.system)
 L5_BAND = ("l5", "e5a", "b2a")            # 1176.45 MHz, stage 10
-E5B_BAND = ("e5b", "b2b")                 # 1207.14 MHz, stage 14
+E5B_BAND = ("e5b", "b2b", "b2i")          # 1207.14 MHz, stages 14 and 22 (B2I: 2.046 Mchip/s)
 L2_BAND = ("l2c",)                        # 1227.60 MHz, stage 15 (1.023 Mchip/s)
 B3_BAND = ("b3i",)                        # 1268.52 MHz, stage 19 (BeiDou B3I, D1/D2)
 FAST_CODES = L5_BAND + E5B_BAND + B3_BAND
@@ -98,8 +98,9 @@ BANDS: Dict[str, Band] = {b.name: b for b in (
     Band("e5b", "E5b / B2b / B2I", 1207.14e6, 20e6, 20e6, (
         Signal("Galileo E5b", 1207.14e6, 10.23e6, "done", "stage 14: E5b-I tracked, I/NAV"),
         Signal("BeiDou B2b", 1207.14e6, 10.23e6, "done", "stage 14: B2b_I tracked, B-CNAV3"),
-        Signal("BeiDou B2I", 1207.14e6, 2.046e6, "planned", "BeiDou-2, D1/D2"),
-    ), "gnsslab pos FILE --system e5b+b2b"),
+        Signal("BeiDou B2I", 1207.14e6, 2.046e6, "done",
+               "stage 22: BeiDou-2 only (C01–C18), D1 and D2 (beta), clock with T_GD2"),
+    ), "gnsslab pos FILE --system e5b+b2b+b2i"),
     Band("l2", "GPS L2C", 1227.6e6, 4e6, None, (
         Signal("GPS L2C", 1227.6e6, 1.023e6, "done", "stage 15: CM + CL chip by chip, CNAV"),
     ), "gnsslab pos FILE --system l2c"),
@@ -149,7 +150,7 @@ def band_for_system(system: str) -> Band:
     parts = set(system.split("+"))
     if parts & {"l5", "e5a", "b2a"}:
         return get("l5")
-    if parts & {"e5b", "b2b"}:
+    if parts & {"e5b", "b2b", "b2i"}:
         return get("e5b")
     if "l2c" in parts:
         return get("l2")

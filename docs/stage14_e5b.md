@@ -400,4 +400,4 @@ Galileo or BeiDou.
   or less.
 - Height error of the live run of 28 December: the bias between E5b and B2b (weighting high, weak
   satellites less does not help, see stage 16).
-- BeiDou B2I of the BeiDou-2 satellites on the same carrier (band plan only).
+- BeiDou B2I of the BeiDou-2 satellites on the same carrier: [stage 22](stage22_b2i.md).

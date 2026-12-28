@@ -50,7 +50,8 @@ def name(sid: int, a: dict) -> str:
 
 #: GPS blocks without the signal; a block not named here (newer ones) sends it
 WITHOUT = {"l2c": ("II", "IIA", "IIR"), "l5": ("II", "IIA", "IIR", "IIR-M")}
-BDS3 = range(19, 59)            # B1C, B2a and B2b come from these only; B1I and B3I from all
+BDS3 = range(19, 59)            # B1C, B2a and B2b come from these only; B1I and B3I from all,
+                                # B2I from the older ones
 
 
 def sends(a: dict, systems: Sequence[str], blocks: Optional[Dict[int, str]] = None) -> bool:
@@ -59,7 +60,9 @@ def sends(a: dict, systems: Sequence[str], blocks: Optional[Dict[int, str]] = No
         block = (blocks or {}).get(int(a["prn"]))
         return any(s == "gps" or s in WITHOUT and block not in WITHOUT[s] for s in systems)
     if a["system"] == "beidou":
-        return bool({"b1i", "b3i"} & set(systems)) or int(a["prn"]) in BDS3
+        new = int(a["prn"]) in BDS3
+        return any(s in ("b1i", "b3i") or (s == "b2i") != new for s in systems
+                   if s in ("beidou", "b1i", "b2a", "b2b", "b3i", "b2i"))
     return True
 
 

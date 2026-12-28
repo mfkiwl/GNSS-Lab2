@@ -311,26 +311,31 @@ STEP_SYSTEMS = (("GPS", ("gps",)), ("Galileo", ("galileo",)),
                 # stage 19: 1268.52 MHz (own recording)
                 ("B3 band: BeiDou B3I", ("b3i",)),
                 # stage 21: 1246 MHz + k · 437.5 kHz (own recording)
-                ("G2 band: GLONASS L2OF", ("g2",)))
+                ("G2 band: GLONASS L2OF", ("g2",)),
+                # stage 22: the BeiDou-2 satellites in the E5b band
+                ("E5b band: Galileo E5b + BeiDou B2b + BeiDou B2I", ("e5b", "b2b", "b2i")),
+                ("E5b band: BeiDou B2I", ("b2i",)))
 # the second HackRF (stage 16) may also receive E6 for the HAS corrections (stage 17);
 # E6 keeps its place: the choice is stored as a number
-SECOND_SYSTEMS = STEP_SYSTEMS[:-2] + (("E6 band: Galileo HAS corrections", ("e6",)),) \
-    + STEP_SYSTEMS[-2:]
+_E6_AT = [s for _, s in STEP_SYSTEMS].index(("b3i",))
+SECOND_SYSTEMS = STEP_SYSTEMS[:_E6_AT] + (("E6 band: Galileo HAS corrections", ("e6",)),) \
+    + STEP_SYSTEMS[_E6_AT:]
 GLONASS = ("glonass", "g2")             # the same message on both bands (strings)
 SYSTEM_NAMES = {"gps": "GPS", "galileo": "Galileo", "beidou": "BeiDou", "glonass": "GLONASS",
                 "l5": "GPS L5", "e5a": "Galileo E5a", "b2a": "BeiDou B2a",
                 "e5b": "Galileo E5b", "b2b": "BeiDou B2b", "b1i": "BeiDou B1I",
-                "l2c": "GPS L2C", "e6": "Galileo E6", "b3i": "BeiDou B3I", "g2": "GLONASS G2"}
+                "l2c": "GPS L2C", "e6": "Galileo E6", "b3i": "BeiDou B3I", "g2": "GLONASS G2",
+                "b2i": "BeiDou B2I"}
 PERIOD_MS = {"gps": 1, "galileo": 4, "beidou": 10, "glonass": 1,
              "l5": 1, "e5a": 1, "b2a": 1, "e5b": 1, "b2b": 1,
-             "l2c": 1, "e6": 1, "b3i": 1, "g2": 1}  # code period (L2C: tracking step)
+             "l2c": 1, "e6": 1, "b3i": 1, "g2": 1, "b2i": 1}  # code period (L2C: tracking step)
 MIN_ACQ_MS = {"gps": 1, "galileo": 40, "beidou": 80, "glonass": 1,
               "l5": 10, "e5a": 10, "b2a": 20, "e5b": 10, "b2b": 20,
-              "l2c": 100, "b3i": 20, "g2": 1}     # shortest search
+              "l2c": 100, "b3i": 20, "g2": 1, "b2i": 20}     # shortest search
 PRN_RANGE = {"gps": (1, 32), "galileo": (1, 36), "beidou": (19, 58), "glonass": (1, 14),
              "l5": (1, 32), "e5a": (1, 36), "b2a": (19, 58), "b1i": (1, 63),
              "e5b": (1, 36), "b2b": (19, 58), "l2c": (1, 32), "e6": (1, 36),
-             "b3i": (1, 63), "g2": (1, 14)}
+             "b3i": (1, 63), "g2": (1, 14), "b2i": (1, 18)}
 
 
 def _band_setup(systems: tuple) -> tuple:
@@ -398,7 +403,8 @@ def _sat_text(system: str, prn: int) -> str:
     if system in OWN_BANDS:                    # as position.sat_label: G05 L5, E11 E5a
         return {"l5": f"G{prn:02d} L5", "e5a": f"E{prn:02d} E5a", "b2a": f"C{prn:02d} B2a",
                 "e5b": f"E{prn:02d} E5b", "b2b": f"C{prn:02d} B2b",
-                "l2c": f"G{prn:02d} L2C", "b3i": f"C{prn:02d} B3I"}[system]
+                "l2c": f"G{prn:02d} L2C", "b3i": f"C{prn:02d} B3I",
+                "b2i": f"C{prn:02d} B2I"}[system]
     return str(prn)
 
 
@@ -444,7 +450,7 @@ def _gst_text(week_gst, tow_s) -> str:
 
 L5_UNIT = {"l5": "CNAV messages", "e5a": "F/NAV pages", "b2a": "B-CNAV2 frames",
            "e5b": "I/NAV pages", "b2b": "B-CNAV3 frames", "l2c": "CNAV messages",
-           "b3i": "D1/D2 subframes"}
+           "b3i": "D1/D2 subframes", "b2i": "D1/D2 subframes"}
 PAGES = ("e5a", "e5b")                 # Galileo: pages, also kept with a CRC error
 
 
@@ -460,7 +466,7 @@ def _l5_messages(k) -> list:
 
 
 def _l5_type(m) -> int:
-    if hasattr(m, "fra_id"):                   # B3I: D1/D2 subframe 1–5
+    if hasattr(m, "fra_id"):                   # B3I, B2I: D1/D2 subframe 1–5
         return m.fra_id
     return int(getattr(m, "mt", None) if hasattr(m, "mt") else
                getattr(m, "page_type", None) if hasattr(m, "page_type") else
@@ -485,14 +491,14 @@ def _l5_row(k, tm) -> list:
         when = "–"
     elif system in PAGES:
         when = _gst_text(k.week, tm["tow_s"])
-    elif system in ("b2a", "b2b", "b3i"):
+    elif system in ("b2a", "b2b", "b3i", "b2i"):
         when = _bdt_text(k.week, tm["tow_s"])
     else:
         when = nav.gps_time_text(k.week, tm["tow_s"])
     scale = {"l5": "", "e5a": " (GST)", "b2a": " (BDT)", "e5b": " (GST)",
-             "b2b": " (BDT)", "l2c": "", "b3i": " (BDT)"}[system]
+             "b2b": " (BDT)", "l2c": "", "b3i": " (BDT)", "b2i": " (BDT)"}[system]
     return [_sat_text(system, k.prn), k.note or "ephemeris complete",
-            k.bits if system == "b3i" else k.symbols, types,
+            k.bits if system in ("b3i", "b2i") else k.symbols, types,
             f"{ok}/{len(msgs)}" if msgs else "–",
             "–" if k.week is None else f"{k.week}{scale}", when]
 
@@ -599,7 +605,7 @@ def _bar_ticks(systems) -> tuple:
                     "b2a": [19, 29, 39, 49, 58], "b1i": [1, 16, 32, 48, 63],
                     "e5b": [1, 9, 18, 27, 36], "b2b": [19, 29, 39, 49, 58],
                     "l2c": [1, 8, 16, 24, 32], "b3i": [1, 16, 32, 48, 63],
-                    "g2": [1, 4, 8, 11, 14]}[sys_]
+                    "g2": [1, 4, 8, 11, 14], "b2i": [1, 6, 10, 14, 18]}[sys_]
             if len(systems) > 2:                   # narrow (live page): two or three each
                 prns = prns[::2] if sys_ == systems[-1] else prns[:3:2]
         else:
@@ -1235,8 +1241,8 @@ class AcqTab(QtWidgets.QWidget):
             from .glonass import acq_params as glo_params
             return glo_params(ms=self.ms.value(), doppler_step=self.step.value(), **kw)
         if system in OWN_BANDS:
-            from . import b2a, b2b, b3i, e5a, e5b, g2, l2c, l5
-            mod = {"g2": g2, "l2c": l2c, "b3i": b3i, "l5": l5, "e5a": e5a, "b2a": b2a, "e5b": e5b, "b2b": b2b}[system]
+            from . import b2a, b2b, b2i, b3i, e5a, e5b, g2, l2c, l5
+            mod = {"g2": g2, "b2i": b2i, "l2c": l2c, "b3i": b3i, "l5": l5, "e5a": e5a, "b2a": b2a, "e5b": e5b, "b2b": b2b}[system]
             return mod.acq_params(ms=max(MIN_ACQ_MS[system], self.ms.value()),
                                   doppler_step=self.step.value(), **kw)
         if system == "galileo":
@@ -1274,7 +1280,7 @@ class AcqTab(QtWidgets.QWidget):
                         "e5a": "Galileo E5a E01–E36",
                         "b2a": "BeiDou B2a C19–C58", "e5b": "Galileo E5b E01–E36",
                         "b2b": "BeiDou B2b C19–C58", "l2c": "GPS L2C G01–G32",
-                        "b3i": "BeiDou B3I C01–C63",
+                        "b3i": "BeiDou B3I C01–C63", "b2i": "BeiDou B2I C01–C18",
                         "g2": "GLONASS G2 channels R-07…R+06"}.get(par.system, "GPS PRN 1–32")
                 message(f"Searching {what}, Doppler "
                         f"±{par.doppler_max/1000:g} kHz, {par.ms} ms …")
@@ -1732,7 +1738,7 @@ class NavTab(QtWidgets.QWidget):
                          + cnav.decode(band["l5"]) + fnav.decode(band["e5a"])
                          + bcnav2.decode(band["b2a"]) + inav.decode(band["e5b"])
                          + bcnav3.decode(band["b2b"]) + cnav.decode(band["l2c"])
-                         + d1nav.decode(band["b3i"]))
+                         + d1nav.decode(band["b3i"]) + d1nav.decode(band["b2i"]))
         self.fs = tt.tracks[0].fs
         for k in self.channels:
             if _system(k) in OWN_BANDS and _system(k) not in GLONASS:
@@ -1867,7 +1873,8 @@ class NavTab(QtWidgets.QWidget):
         system = _system(k)
         length = {"l5": 6.0, "e5a": 10.0, "b2a": 3.0, "e5b": 2.0, "b2b": 1.0,
                   "l2c": 12.0,
-                  "b3i": 0.6 if system == "b3i" and _is_geo(k.prn) else 6.0}[system]
+                  "b3i": 0.6 if _is_geo(k.prn) else 6.0,
+                  "b2i": 0.6 if _is_geo(k.prn) else 6.0}[system]
         palette = ["#4c9be8", "#59c07a", "#e8b04c", "#b07ad8", "#9aa4ad", "#e87a9a"]
         for m in _l5_messages(k):
             mt = _l5_type(m)
@@ -1877,7 +1884,7 @@ class NavTab(QtWidgets.QWidget):
             t0 = m.sample / self.fs
             p.addItem(pg.BarGraphItem(x0=[t0], width=[length - 0.05], y0=[i - 0.45],
                                       height=[0.9], brush=color, pen=pg.mkPen(None)))
-            txt = pg.TextItem(f"W{mt}" if system == "e5b" else f"SF {mt}" if system == "b3i" else str(mt) if system == "b2b" else
+            txt = pg.TextItem(f"W{mt}" if system == "e5b" else f"SF {mt}" if system in ("b3i", "b2i") else str(mt) if system == "b2b" else
                               f"{'page' if system == 'e5a' else 'type'} {mt}", color="#333",
                               anchor=(0, 0))
             font = txt.textItem.font()
@@ -2317,7 +2324,7 @@ class PosTab(QtWidgets.QWidget):
                               troposphere=self.tropo.isChecked(), iono_params=iono, bdgim=bdgim,
                               nequick=neq,
                               b1i_iono=None if bdgim else
-                              next((k.iono for k in nt.channels if _system(k) == "b3i"
+                              next((k.iono for k in nt.channels if _system(k) in ("b3i", "b2i")
                                     and k.iono), None))
         self.fs = tt.tracks[0].fs
         e = self.main.input(quiet=True)
@@ -2340,7 +2347,7 @@ class PosTab(QtWidgets.QWidget):
         offset = {"gps": 0, "galileo": GST_WEEK_OFFSET, "beidou": BDT_WEEK_OFFSET, "glonass": 0,
                   "l5": 0, "e5a": GST_WEEK_OFFSET, "b2a": BDT_WEEK_OFFSET,
                   "e5b": GST_WEEK_OFFSET, "b2b": BDT_WEEK_OFFSET, "l2c": 0,
-                  "b3i": BDT_WEEK_OFFSET, "g2": 0}
+                  "b3i": BDT_WEEK_OFFSET, "g2": 0, "b2i": BDT_WEEK_OFFSET}
         week = next((k.week + offset[_system(k)] for sys_ in ("gps", "galileo", "beidou",
                                                                "glonass") + OWN_BANDS
                      for k in nt.channels if _system(k) == sys_ and k.week is not None), None)
@@ -2467,7 +2474,8 @@ class PosTab(QtWidgets.QWidget):
                                ("isb_b2a_m", f"{b2a}–B2a", "BGTO"),
                                ("isb_glo_m", "GPS–G1", "τGPS"),
                                ("isb_b3i_m", "GPS–B3I", "BGTO"),
-                               ("isb_g2_m", "GPS–G2", "τGPS")):
+                               ("isb_g2_m", "GPS–G2", "τGPS"),
+                               ("isb_b2i_m", "B2I", "BGTO")):
             v = [getattr(l, key) for l in self.solutions if getattr(l, key, None) is not None]
             if v:
                 out.append(f"{name} bias {np.mean(v):+.1f} m (estimated in {len(v)} of "
@@ -3171,7 +3179,7 @@ class LiveTab(QtWidgets.QWidget):
             return
         if l5band and (wide or self.sbas_on.isChecked()):
             QtWidgets.QMessageBox.warning(self, "GNSS-Lab", ("The E5b band (Galileo E5b, "
-                                          "BeiDou B2b) has its own recording (10 MS/s at "
+                                          "BeiDou B2b and B2I) has its own recording (10 MS/s at "
                                           "1207.14 MHz)" if e5b_ else
                                           "GPS L2C has its own recording (4 MS/s at "
                                           "1227.60 MHz)" if l2_ else
@@ -3860,7 +3868,7 @@ class MainWindow(QtWidgets.QMainWindow):
             f"<h3>GNSS-Lab {__version__}</h3>"
             "<p>GNSS software receiver (GPS L1 C/A, Galileo E1, BeiDou B1C/B1I, EGNOS, "
             "GLONASS L1OF and L2OF, the L5 band: GPS L5, Galileo E5a, BeiDou B2a, the E5b "
-            "band: Galileo E5b, BeiDou B2b, BeiDou PPP-B2b (synthetic signals only), GPS L2C, "
+            "band: Galileo E5b, BeiDou B2b and B2I, BeiDou PPP-B2b (synthetic signals only), GPS L2C, "
             "BeiDou B3I, and "
             "Galileo E6 with the HAS "
             "corrections from a second HackRF) for IQ "
