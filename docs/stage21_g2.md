@@ -5,8 +5,7 @@ Navigational radiosignal in bands L1, L2, Edition 5.1** (Moscow 2008), sections
 3.2–3.3 and 4.4.
 
 **Checked with a real recording (26 December 2026): four satellites and a
-position – and with a live run of 10 minutes the same day (three satellites, so no
-position live yet).**
+position. Live position with four satellites on 28 December 2026.**
 
 | Step | Content | Status |
 |---|---|---|
@@ -15,7 +14,7 @@ position live yet).**
 | 3 | Strings, clock with Δτn, position, command line | done (synthetic) |
 | 4 | Live operation, gap search, user interface, guard pair G1–G2 | done (synthetic) |
 | 5 | Real recording | done (26 December 2026) |
-| 6 | Live run with the HackRF | done (26 December 2026), three satellites: position live still open |
+| 6 | Live run with the HackRF | done (26 and 28 December 2026), live position with four satellites |
 
 Synthetic test signals are only ever written to files, never transmitted.
 
@@ -110,7 +109,37 @@ inclination of 51°. Almanacs whose period or inclination do not fit GLONASS are
 R+06 (32 dB-Hz) was found five times before and dropped each time by the check in the
 current signal, which took only 40 ms; that cost about 110 s. G1 and G2 are now checked over
 200 ms. In the recording this confirms R-07 (31 dB-Hz) in 78 of 78 tries instead of 4, and
-none of 312 tries on empty channels. Not yet seen live.
+none of 312 tries on empty channels. Seen live on 28 December (below).
+
+## Live position (28 December 2026, 35 min)
+
+Time chosen with `gnsslab sky --system g2 --view`: four satellites in view of the window from 18:59
+to 19:24. **First position after 358 s, 1340 positions, always from exactly four satellites** (R-02
+41–44, R-01 31–36, R+02 33–38, R+03 30–38 and later R-07 25–33 dB-Hz, 5 to 95 % of the values).
+
+| Part | Positions | Horizontal error, median / 95 % | Height, median |
+|---|---|---|---|
+| PDOP 13 to 7 (R-01, R-02, R+02, R+03) | 703 | 18 / 52 m | −30 m |
+| PDOP about 4 (R-07 instead of R+03) | 637 | 11 / 25 m | −21 m |
+| all | 1340 | 14 / 40 m | −27 m |
+
+* Errors against the reference position of the other bands and the measured height of the antenna.
+  With four satellites nothing checks a wrong range; the ionosphere came from stored GPS
+  coefficients. G2 alone is much less accurate than GPS and Galileo at this window.
+* **Weak satellites** set the limit. At 28 to 30 dB-Hz R+02 (up to 332 s) and R-07 (from 1751 s)
+  were found again and again and given up after 3.3 s without a bit boundary; each time that
+  left three satellites and no position. Not changed yet.
+* **The check over 200 ms** let R+02 and R-07 through at 28 to 30 dB-Hz; three tries were refused.
+* **Overload.** The compute load was 50 to 80 % at first, but 85 to 122 % between 5 and 19 min, with four
+  satellites; 9.4 s of signal were dropped, all between 1031 and 1125 s. A real-time replay
+  of the recording of 26 December with four satellites, right after the run, took 54 % and dropped
+  nothing. So the receiver itself has room; most likely other programs slowed it down
+  (not recorded which).
+* **Gaps.** The dropped pieces gave seven signal jumps. All satellites came back within 0.6 s, but R+03 was
+  lost again 3 s after the second one; the position was carried on twice. The guard reported them as notes, not as alarms.
+* **Guard:** suspicious, then alarm for the level (+3.5 to +6 dB) with C/N0 down by 4.4 dB, from 129 to 147 s:
+  a short disturbance of unknown origin. Twice "the fixed antenna seems to move" (19 and
+  27 m from the anchor): false, the position with four weak satellites wanders that much.
 
 ## Tests
 

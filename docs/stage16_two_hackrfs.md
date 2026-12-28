@@ -969,15 +969,15 @@ PDOP above 6 are left out.
 |---|---|---|
 | Ionosphere model (Klobuchar) too long | difference to CODE's map of 22 December, put through the geometry of each run | −0.6 to −3.5 m, mean −1.8 m, most at night |
 | Reflections at the window | the same satellite on L1 and L2C at the same moment: the difference scatters by 3.4 m from satellite to satellite, 2.4 m per signal | no fixed sign; enough for the scatter from run to run |
-| Reference height | map and estimated height of the antenna above ground | uncertain by 2 to 3 m |
+| Reference height | map and estimated height of the antenna above ground | uncertain by 2 to 3 m; measured later: 2.2 m higher, so no explanation ([below](#all-bands-compared-26-december-2026)) |
 
 * **Fixed:** all satellites now use NeQuick G once Galileo's coefficients are received
   ([stage 6](stage6_galileo.md#ionosphere-nequick-g)). Until then the coefficients received
   by the second HackRF never reached the first one, which computes the position: every run with
   two HackRFs used Klobuchar throughout. Recalculated for the 14 runs the mean goes from −3.7
   to −2.9 m, at night by 2 to 3 m. With the map itself it would be −1.9 m.
-* **What remains**, −1.9 ± 0.9 m, is within the uncertainty of the reference height. It is not
-  corrected: a fixed offset would only fit this window.
+* **What remains**, −1.9 ± 0.9 m, was taken to be within the uncertainty of the reference height; with
+  the height measured later it is −4.1 m. It is not corrected: a fixed offset would only fit this window.
 * **Limits:** the map is that of 22 December for all days. The troposphere model is right to a
   few decimetres and was not changed.
 * **Replay** of the recordings of 21 December (15:18 UTC, 300 s, the same course with both
@@ -1076,7 +1076,15 @@ antenna were computed from residuals and position, then one zenith delay per run
   position. That test uses the same formula, but its zenith value is right to a few decimetres.
 * **Most likely** the reference height (map and an estimated height above ground) is a few
   metres too high, or signals from high up arrive late through the building. Neither is proven, and
-  nothing was changed. The next step is to measure the height of the antenna above ground.
+  nothing was changed.
+* **Measured on 28 December 2026** with a laser distance meter: the antenna is 2.2 m *higher* above
+  ground than estimated. The estimate therefore was not the cause; all height errors in this
+  section, and those of the 14 runs above, are 2.2 m larger than stated. Evaluated again with the
+  measured height, 17 runs including three newer ones with two HackRFs: L1 −7.4 m, L5 band −9.4 m, E5b
+  band −4.2 m, two HackRFs −6.6 m, all together −7.2 m (scatter 2.5 m). The fitted zenith delay grows
+  from −2.0 to −3.0 m. Left as causes: the height of the ground (from a map) and
+  signals that arrive late through the building or by reflection, the latter now more
+  likely. A surveyed reference point would tell them apart.
 
 ## Does the ionosphere explain the position error?
 
@@ -1095,5 +1103,6 @@ are reflections at the window and the one-sided view.
 
 The heights refer to the antenna: ground from a topographic map plus the height of the
 antenna above it, right to a few metres. Of 29 live runs since 17 December the median
-height was within 7 m of it in 22, the four long ones on L1 4 to 7 m too low. **When
+height was within 7 m of it in 22, the four long ones on L1 4 to 7 m too low (with the
+height above ground estimated; by the measured one everything is another 2.2 m lower). **When
 entering the exact position, use the height of the antenna, not that of the ground.**
