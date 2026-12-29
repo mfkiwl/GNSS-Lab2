@@ -83,7 +83,7 @@ added here when they are used.
 
 - Milosch Meriac, [“Bare-metal GPS: Hello, satellite! Learning signal
   processing in Python, all the way down to the FPGA”](https://fahrplan.events.ccc.de/congress/2026/fahrplan/event/bare-metal-gps-hello-satellite-learning-signal-pro/),
-  40C3 talk (announced description).
+  40C3 talk, given on 28 December 2026 (GNSS-Lab started from its announced description).
 
 ## Own measurements
 

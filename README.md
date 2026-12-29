@@ -21,7 +21,7 @@ automatically with synthetic data (see [Inspiration](#inspiration)).
 > Generated GPS signals must never be transmitted.
 
 **Manual:** [docs/GNSS-Lab-Manual.pdf](docs/GNSS-Lab-Manual.pdf) – user manual
-(PDF, 26 pages) with installation, quick start, all tabs of the user interface
+(PDF, 27 pages) with installation, quick start, all tabs of the user interface
 with screenshots, command line reference, live operation, guard, OSNMA, EGNOS and
 troubleshooting.
 
@@ -390,9 +390,8 @@ in **[docs/references.md](docs/references.md)**, with what each was used for.
 
 The 40C3 talk [“Bare-metal GPS: Hello, satellite! Learning signal processing
 in Python, all the way down to the FPGA”](https://fahrplan.events.ccc.de/congress/2026/fahrplan/event/bare-metal-gps-hello-satellite-learning-signal-pro/)
-by Milosch Meriac. GNSS-Lab was
-inspired by the announced description of the talk; the talk itself has not
-been given yet.
+by Milosch Meriac, given on 28 December 2026. GNSS-Lab was
+inspired by the description of the talk announced beforehand.
 
 ## License
 
